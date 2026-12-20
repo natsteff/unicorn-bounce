@@ -38,11 +38,15 @@ var view_top := 0.0
 var checkpoint_index := 0
 var fallen_platforms: Dictionary = {}
 var collected: Dictionary = {}
+var checkpoint_sparks: Dictionary = {}
+var retry_until := 0.0
+var lost_sparks := 0
 var clock := 0.0
 var intro_time := 0.0
 var squash := 0.0
 var previous_confirm := false
 var previous_pause := false
+var previous_restart := false
 var scenery: Texture2D
 var ground_art: Texture2D
 var sky: Texture2D
@@ -102,6 +106,8 @@ func split_story_art(texture: Texture2D) -> Array[Texture2D]:
 func reset_course() -> void:
 	checkpoint_index = 0
 	collected.clear()
+	checkpoint_sparks.clear()
+	retry_until = 0.0
 	respawn()
 
 func respawn() -> void:
@@ -151,6 +157,8 @@ func _input(event: InputEvent) -> void:
 			if settings_button(STICK_BUTTON).has_point(event.position):
 				tilt_selected = false
 				motion.disable()
+		elif mode == Mode.PAUSED and restart_button().has_point(event.position):
+			restart_checkpoint()
 		elif mode != Mode.PLAY:
 			confirm_action()
 		elif (not tilt_selected or motion.status() != 2) and event.position.distance_to(stick_center()) < 142.0 and stick_touch == -1:
@@ -161,6 +169,16 @@ func _input(event: InputEvent) -> void:
 
 func settings_button(button: Rect2) -> Rect2:
 	return Rect2(Vector2(button.position.x, visible_height() * 0.5 + 8.0), button.size)
+
+func restart_button() -> Rect2:
+	return Rect2(330, visible_height() * 0.5 + 28.0, 300, 48)
+
+func restart_checkpoint() -> void:
+	lost_sparks = collected.size() - checkpoint_sparks.size()
+	collected = checkpoint_sparks.duplicate()
+	respawn()
+	retry_until = clock + 2.4
+	mode = Mode.PLAY
 
 func open_settings() -> void:
 	settings_from = mode
@@ -188,6 +206,14 @@ func read_buttons() -> Vector2:
 		pause = pause or Input.is_joy_button_pressed(id, JOY_BUTTON_B)
 	return Vector2(int(confirm), int(pause))
 
+func restart_pressed() -> bool:
+	if Input.is_physical_key_pressed(KEY_R):
+		return true
+	for id in Input.get_connected_joypads():
+		if Input.is_joy_button_pressed(id, JOY_BUTTON_Y):
+			return true
+	return false
+
 func steering() -> float:
 	var left := Input.is_physical_key_pressed(KEY_LEFT) or Input.is_physical_key_pressed(KEY_A)
 	var right := Input.is_physical_key_pressed(KEY_RIGHT) or Input.is_physical_key_pressed(KEY_D)
@@ -211,6 +237,9 @@ func _physics_process(delta: float) -> void:
 	var buttons := read_buttons()
 	var confirm := buttons.x > 0
 	var pause := buttons.y > 0
+	var restart := restart_pressed()
+	if restart and not previous_restart and mode == Mode.PAUSED:
+		restart_checkpoint()
 	if confirm and not previous_confirm:
 		confirm_action()
 	if pause and not previous_pause:
@@ -220,6 +249,7 @@ func _physics_process(delta: float) -> void:
 			mode = Mode.PLAY
 	previous_confirm = confirm
 	previous_pause = pause
+	previous_restart = restart
 	if mode == Mode.PLAY:
 		advance(delta)
 	elif mode == Mode.INTRO:
@@ -248,14 +278,18 @@ func advance(delta: float) -> void:
 		if hit >= 0:
 			var surface := course.platforms[hit].surface
 			var kind := course.platforms[hit].kind
+			if landed_below_crumble(surface.position.y):
+				restart_checkpoint()
+				return
 			next.y = surface.position.y - RADIUS
 			velocity.y = -SPRING if kind == "spring" else -BOUNCE
 			squash = 0.25
 			if kind == "crumble":
 				fallen_platforms[hit] = clock
 			if kind == "checkpoint":
-				if surface.position.y < course.platforms[checkpoint_index].surface.position.y:
+				if surface.position.y <= course.platforms[checkpoint_index].surface.position.y:
 					checkpoint_index = hit
+					checkpoint_sparks = collected.duplicate()
 			if kind == "beacon" and collected.size() >= REQUIRED_SPARKS:
 				mode = Mode.WON
 	position_in_course = next
@@ -264,7 +298,13 @@ func advance(delta: float) -> void:
 	var camera_target := minf(lowest_view, next.y - maxf(225.0, visible_height() - HEIGHT + 225.0))
 	view_top = lerpf(view_top, camera_target, minf(1.0, delta * 8.0))
 	if next.y > view_top + visible_height() + RADIUS:
-		respawn()
+		restart_checkpoint()
+
+func landed_below_crumble(landing_y: float) -> bool:
+	for broken in fallen_platforms:
+		if landing_y - course.platforms[broken].surface.position.y >= RADIUS:
+			return true
+	return false
 
 func landing(start: Vector2, finish: Vector2) -> int:
 	# Search for the first top crossed this tick, including horizontal movement.
@@ -494,6 +534,10 @@ func draw_hud() -> void:
 		objective = "Fully charged  •  Reach the beacon"
 	elif checkpoint_index > 0:
 		objective = "Checkpoint lit  •  Find more sparks"
+	if clock < retry_until:
+		objective = "Checkpoint retry"
+		if lost_sparks > 0:
+			objective += "  •  Sparks lost: %d" % lost_sparks
 	draw_string(font, Vector2(30, 69), objective, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("#d5e6ff"))
 	if mode == Mode.PLAY:
 		return
@@ -521,8 +565,8 @@ func draw_hud() -> void:
 	var action := "A / Enter to start    •    Stick / arrow keys to steer"
 	if mode == Mode.PAUSED:
 		title = "Paused"
-		subtitle = "The beacon can wait."
-		action = "A / Enter to resume"
+		subtitle = "Tap outside the button to resume" if mobile else "A / Enter to resume"
+		action = "R / Y to restart from the checkpoint"
 	elif mode == Mode.WON:
 		title = "The beacon is lit"
 		subtitle = "The village has its light again."
@@ -531,7 +575,10 @@ func draw_hud() -> void:
 		action = "Tap to start" if mode == Mode.TITLE else ("Tap to resume" if mode == Mode.PAUSED else "Tap to play again")
 	draw_string(font, Vector2(172, panel_top + 67), title, HORIZONTAL_ALIGNMENT_CENTER, 616, 43, Color("#ffe4af"))
 	draw_string(font, Vector2(172, panel_top + 107), subtitle, HORIZONTAL_ALIGNMENT_CENTER, 616, 21, Color("#dcecff"))
-	draw_string(font, Vector2(172, panel_top + 154), action, HORIZONTAL_ALIGNMENT_CENTER, 616, 18, Color("#ffc878"))
+	if mode == Mode.PAUSED and mobile:
+		draw_button(restart_button(), "Restart from checkpoint")
+	else:
+		draw_string(font, Vector2(172, panel_top + 154), action, HORIZONTAL_ALIGNMENT_CENTER, 616, 18, Color("#ffc878"))
 
 func draw_touch_controls() -> void:
 	match mode:
