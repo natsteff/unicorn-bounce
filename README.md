@@ -1,5 +1,7 @@
 # Unicorn Bounce, The Last Lantern
 
+![Unicorn Bounce, The Last Lantern](logo.png)
+
 Carry four sparks up Lantern Village and land on the beacon to relight it.
 
 - **Controller:** Left stick or D-pad to steer, A to start or retry, B to pause.
