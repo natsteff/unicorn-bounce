@@ -236,7 +236,7 @@ func draw_hud() -> void:
 	draw_rect(Rect2(162, 174, 636, 3), Color("#ffc878"))
 	var title := "Unicorn Bounce"
 	var subtitle := "The Last Lantern  •  Carry four sparks to the beacon."
-	var action := "A / Enter to start    •    Stick / ◀ ▶ to steer"
+	var action := "A / Enter to start    •    Stick / arrow keys to steer"
 	if mode == Mode.PAUSED:
 		title = "Paused"
 		subtitle = "The beacon can wait."
