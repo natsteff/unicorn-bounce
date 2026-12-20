@@ -26,6 +26,7 @@ const BUILDING_REGIONS := [
 	Rect2(871, 478, 192, 245), Rect2(871, 723, 192, 301),
 ]
 const MOBILE_BUTTON := Rect2(798, 16, 144, 61)
+const MOBILE_SETTINGS := Rect2(615, 16, 168, 61)
 const STICK_BUTTON := Rect2(252, 0, 216, 56)
 const TILT_BUTTON := Rect2(492, 0, 216, 56)
 
@@ -43,6 +44,7 @@ var squash := 0.0
 var previous_confirm := false
 var previous_pause := false
 var scenery: Texture2D
+var ground_art: Texture2D
 var sky: Texture2D
 var unicorn: Texture2D
 var spark: Texture2D
@@ -53,12 +55,12 @@ var motion := WebMotion.new()
 var mobile := false
 var settings_from: Mode = Mode.TITLE
 var tilt_selected := false
-var tilt_touch := -1
 var stick_touch := -1
 var stick_axis := 0.0
 
 func _ready() -> void:
 	scenery = load_texture("res://lantern-village.png")
+	ground_art = load_texture("res://lantern-dirt.png")
 	sky = load_texture("res://above-the-clouds.png")
 	unicorn = load_texture("res://unicorn-ball.png")
 	spark = load_texture("res://lantern-spark.png")
@@ -116,42 +118,39 @@ func visible_height() -> float:
 func reframe() -> void:
 	var bottom_margin := 210.0 if visible_height() > HEIGHT + 90.0 else 75.0
 	view_top = minf(0.0, position_in_course.y + RADIUS - (visible_height() - bottom_margin))
+	if mode == Mode.SETTINGS:
+		show_tilt_button()
 
 func touch_layout() -> bool:
 	return mobile
 
 func stick_center() -> Vector2:
-	return Vector2(WIDTH / 2.0, visible_height() - 112.0)
+	return Vector2(126.0, visible_height() - 112.0)
 
 func _input(event: InputEvent) -> void:
 	if not mobile:
 		return
 	if event is InputEventScreenTouch:
 		if not event.pressed:
-			if event.index == tilt_touch:
-				tilt_touch = -1
-				if mode == Mode.SETTINGS and settings_button(TILT_BUTTON).has_point(event.position):
-					tilt_selected = true
-					motion.enable()
 			if event.index == stick_touch:
 				stick_touch = -1
 				stick_axis = 0.0
 			return
-		if MOBILE_BUTTON.has_point(event.position) and mode != Mode.INTRO:
+		if mode == Mode.PLAY and MOBILE_SETTINGS.has_point(event.position):
+			open_settings()
+		elif MOBILE_BUTTON.has_point(event.position) and mode != Mode.INTRO:
 			match mode:
 				Mode.PLAY:
 					mode = Mode.PAUSED
 					stick_touch = -1
 					stick_axis = 0.0
 				Mode.TITLE, Mode.PAUSED:
-					settings_from = mode
-					mode = Mode.SETTINGS
+					open_settings()
 				Mode.SETTINGS:
 					mode = settings_from
+					motion.hide_button()
 		elif mode == Mode.SETTINGS:
-			if OS.has_feature("web") and settings_button(TILT_BUTTON).has_point(event.position):
-				tilt_touch = event.index
-			elif settings_button(STICK_BUTTON).has_point(event.position):
+			if settings_button(STICK_BUTTON).has_point(event.position):
 				tilt_selected = false
 				motion.disable()
 		elif mode != Mode.PLAY:
@@ -164,6 +163,16 @@ func _input(event: InputEvent) -> void:
 
 func settings_button(button: Rect2) -> Rect2:
 	return Rect2(Vector2(button.position.x, visible_height() * 0.5 + 8.0), button.size)
+
+func open_settings() -> void:
+	settings_from = mode
+	mode = Mode.SETTINGS
+	stick_touch = -1
+	stick_axis = 0.0
+	show_tilt_button()
+
+func show_tilt_button() -> void:
+	motion.show_button(settings_button(TILT_BUTTON), Vector2(WIDTH, visible_height()))
 
 func confirm_action() -> void:
 	if mode == Mode.TITLE or mode == Mode.WON:
@@ -199,6 +208,8 @@ func steering() -> float:
 	return result
 
 func _physics_process(delta: float) -> void:
+	if mode == Mode.SETTINGS and mobile and OS.has_feature("web"):
+		tilt_selected = motion.status() != 0
 	var buttons := read_buttons()
 	var confirm := buttons.x > 0
 	var pause := buttons.y > 0
@@ -226,7 +237,9 @@ func advance(delta: float) -> void:
 	velocity.y += GRAVITY * delta
 	var start := position_in_course
 	var next := start + velocity * delta
-	next.x = clampf(next.x, RADIUS, WIDTH - RADIUS)
+	var left_edge := 132.0 if next.y > Course.ROOF_Y + 370.0 else 0.0
+	var right_edge := 132.0 if next.y > Course.ROOF_Y + 606.0 else 0.0
+	next.x = clampf(next.x, left_edge + RADIUS, WIDTH - right_edge - RADIUS)
 	if collected.size() < REQUIRED_SPARKS:
 		for index in range(course.sparks.size()):
 			if not collected.has(index) and next.distance_to(course.sparks[index]) < SPARK_RADIUS:
@@ -243,7 +256,8 @@ func advance(delta: float) -> void:
 			if kind == "crumble":
 				fallen_platforms[hit] = clock
 			if kind == "checkpoint":
-				checkpoint_index = maxi(checkpoint_index, hit)
+				if surface.position.y < course.platforms[checkpoint_index].surface.position.y:
+					checkpoint_index = hit
 			if kind == "beacon" and collected.size() >= REQUIRED_SPARKS:
 				mode = Mode.WON
 	position_in_course = next
@@ -283,6 +297,7 @@ func _draw() -> void:
 		draw_backdrop(sky, height, sky_mix)
 	draw_rect(screen, Color(0.05, 0.08, 0.18, 0.10))
 	draw_buildings()
+	draw_ground()
 	for index in range(course.platforms.size()):
 		draw_platform(index)
 	if mode == Mode.INTRO:
@@ -344,42 +359,66 @@ func draw_facade_piece(piece: int, x: float, top: float, bottom: float) -> void:
 	if bottom >= view_top and top <= view_top + visible_height():
 		draw_texture_rect(buildings[piece], Rect2(x, top - view_top, 200.0, bottom - top + 1.0), false)
 
+func draw_ground() -> void:
+	var top := Course.START.position.y - view_top
+	var height := visible_height() - top
+	if height <= 0.0:
+		return
+	draw_rect(Rect2(0, top, WIDTH, height), Color("#261b16"))
+	if ground_art:
+		draw_texture_rect(ground_art, Rect2(0, top, WIDTH, 340), false)
+
 func draw_intro() -> void:
 	var floor_y := Course.START.position.y - view_top
-	var stage_y := floor_y
-	var cast := smoothstep(3.9, 5.2, intro_time)
-	var shrink := smoothstep(4.8, 7.7, intro_time)
-	var scene_fade := 1.0 - smoothstep(10.8, 12.8, intro_time)
-	var wizard_origin := Vector2(462, stage_y - 245)
-	var full_size := Vector2(330, 310)
-	var target := Vector2(480, floor_y - RADIUS)
-	var orb := Vector2(576, stage_y - 132).lerp(target, smoothstep(9.0, 12.8, intro_time))
+	var cast := smoothstep(3.5, 4.55, intro_time)
+	var shrink := smoothstep(4.6, 7.05, intro_time)
+	var transfer := smoothstep(7.3, 9.25, intro_time)
+	var roll := smoothstep(10.35, 12.8, intro_time)
+	var scene_fade := 1.0 - smoothstep(10.6, 12.6, intro_time)
+	var orb := Vector2(772, floor_y - RADIUS).lerp(Vector2(480, floor_y - RADIUS), roll)
+	var wizard_base := Vector2(329, floor_y + 12)
+	var wizard_angle := -0.11 * sin(cast * PI) + 0.023 * sin(intro_time * 1.8)
+	var staff := wizard_base + Vector2(128, -213).rotated(wizard_angle)
+	var full_size := Vector2(320, 312)
+	var size := full_size * lerpf(1.0, 0.101, shrink)
+	var entry_hop := 48.0 * sin(transfer * PI)
+	var horse := Vector2(585, floor_y + 9 - size.y * 0.46).lerp(orb, transfer)
+	horse.y -= entry_hop + 12.0 * sin(shrink * PI)
 	draw_rect(Rect2(0, 0, WIDTH, visible_height()), Color(0.015, 0.035, 0.075, 0.42 * scene_fade))
 	if story_art.size() == 2:
-		draw_texture_rect(story_art[0], Rect2(198, stage_y - 295, 280, 295), false, Color(1, 1, 1, scene_fade))
-		var size := full_size * lerpf(1.0, 0.15, shrink)
-		draw_texture_rect(story_art[1], Rect2(orb - Vector2(size.x * 0.5, size.y * 0.57), size),
-			false, Color(1, 1, 1, 1.0 - smoothstep(0.55, 1.0, shrink)))
-	if cast > 0.0:
-		var beam := cast * (1.0 - shrink)
-		var radius := lerpf(116.0, RADIUS, shrink)
-		draw_line(wizard_origin, orb, Color(1.0, 0.72, 0.27, 0.55 * beam), 5, true)
-		draw_circle(orb, radius, Color(0.30, 0.72, 1.0, 0.11 * beam))
-		draw_arc(orb, radius, 0, TAU, 64, Color(0.63, 0.88, 1.0, 0.86 * beam), 3, true)
-		draw_spark(wizard_origin.lerp(orb, cast), 60.0 * beam)
-		if unicorn and shrink > 0.45:
-			var ball := Vector2.ONE * radius * 2.0
-			draw_texture_rect(unicorn, Rect2(orb - ball / 2.0, ball), false,
-				Color(1, 1, 1, smoothstep(0.45, 0.95, shrink)))
+		draw_set_transform(wizard_base, wizard_angle)
+		draw_texture_rect(story_art[0], Rect2(-136, -299, 280, 299), false, Color(1, 1, 1, scene_fade))
+		draw_set_transform(Vector2.ZERO)
+		draw_texture_rect(story_art[1], Rect2(horse - size / 2.0, size), false,
+			Color(1, 1, 1, 1.0 - smoothstep(0.83, 1.0, transfer)))
+	if cast > 0.0 and shrink < 1.0:
+		var strength := cast * (1.0 - shrink)
+		for mote in range(9):
+			var along := fposmod(intro_time * 1.9 - mote / 9.0, 1.0)
+			var offset := sin(along * PI) * 23.0 * sin(along * TAU * 2.0 + intro_time * 4.0)
+			draw_spark(staff.lerp(horse, along) + Vector2(0, offset), (17.0 + along * 19.0) * strength)
+	var merge := smoothstep(0.83, 1.0, transfer)
+	var shell := 1.0 - merge
+	draw_circle(orb, RADIUS, Color(0.22, 0.55, 0.81, 0.18 * shell))
+	draw_arc(orb, RADIUS - 1.0, 0, TAU, 42, Color(0.63, 0.87, 1.0, 0.75 * shell), 1.5, true)
+	draw_arc(orb, RADIUS - 5.0, 3.76, 4.68, 14, Color(0.8, 0.94, 1.0, 0.8 * shell), 2.0, true)
+	if unicorn and merge > 0.0:
+		var ball := Vector2.ONE * RADIUS * 2.0
+		draw_texture_rect(unicorn, Rect2(orb - ball / 2.0, ball), false, Color(1, 1, 1, merge))
+	if transfer > 0.8 and transfer < 1.0:
+		draw_spark(orb, 66.0 * sin((transfer - 0.8) / 0.2 * PI))
 	var message := "The village beacon has gone dark."
 	var detail := "Its light once guided travelers safely home."
-	if intro_time >= 8.1:
+	if intro_time >= 9.25:
 		message = "Carry four sparks to the summit."
 		detail = "Land on the beacon to light the valley again."
-	elif intro_time >= 3.7:
-		message = "My spell will fit you inside the lantern ball."
-		detail = "Even the ledges between windows will be big enough to climb."
-	var panel_y := maxf(16.0, stage_y - 420.0)
+	elif intro_time >= 7.05:
+		message = "Now, into the lantern ball."
+		detail = "Its spring will carry you up the village walls."
+	elif intro_time >= 3.4:
+		message = "Hold still. I can make you small enough to climb."
+		detail = "Even the ledges between windows will hold you."
+	var panel_y := maxf(16.0, floor_y - 420.0)
 	draw_rect(Rect2(150, panel_y, 660, 108), Color(0.06, 0.10, 0.17, 0.94))
 	var font := ThemeDB.fallback_font
 	draw_string(font, Vector2(150, panel_y + 32), message, HORIZONTAL_ALIGNMENT_CENTER, 660, 25, Color("#ffe8b7"))
@@ -405,6 +444,8 @@ func draw_charge(at: Vector2) -> void:
 			Color(1.0, 0.77, 0.35, 0.55), 2.0, true)
 
 func draw_platform(index: int) -> void:
+	if index == 0:
+		return
 	var platform := course.platforms[index]
 	var surface := platform.surface
 	var kind := platform.kind
@@ -422,12 +463,6 @@ func draw_platform(index: int) -> void:
 	if platform_art.is_empty():
 		draw_rect(surface, Color("#ffcd84"))
 		return
-	if index == 0:
-		for tile in range(5):
-			var tile_width := surface.size.x / 5.0
-			draw_texture_rect(platform_art[1], Rect2(surface.position + Vector2(tile * tile_width, 0),
-				Vector2(tile_width + 12.0, 57)), false)
-		return
 	var art_height: float = PLATFORM_HEIGHTS[platform.art]
 	var art_top := surface.position.y
 	if platform.art == 5:
@@ -436,9 +471,15 @@ func draw_platform(index: int) -> void:
 	if platform.art == 4:
 		width *= 1.26  # the base is wider than the spring's landing surface
 	var x := surface.get_center().x - width / 2.0
-	if platform.facing:
+	if platform.wall > 0:
 		width = -width
 	draw_texture_rect(platform_art[platform.art], Rect2(x, art_top, width, art_height), false)
+	if platform.wall != 0:
+		var joint_x := surface.position.x if platform.wall < 0 else surface.end.x - 35.0
+		draw_rect(Rect2(joint_x, art_top + 2, 35, 36), Color("#30251f55"))
+		if kind == "checkpoint":
+			var lamp_x := surface.end.x - 32.0 if platform.wall < 0 else surface.position.x + 32.0
+			draw_spark(Vector2(lamp_x, art_top - 21), 35.0)
 
 func draw_hud() -> void:
 	var font := ThemeDB.fallback_font
@@ -469,11 +510,13 @@ func draw_hud() -> void:
 		if tilt_selected:
 			hint = "Tilt is ready. Hold the phone level to steer straight." if state == 2 else "Hold the phone comfortably still."
 			if state < 0:
-				hint = "Motion unavailable. The thumbstick is active."
+				hint = "No motion data. Try Safari or use the thumbstick."
+			elif state == 3:
+				hint = "Allow motion access if your browser asks."
 		draw_string(font, Vector2(172, panel_top + 77), hint, HORIZONTAL_ALIGNMENT_CENTER, 616, 19, Color("#dcecff"))
 		draw_button(settings_button(STICK_BUTTON), "Thumbstick", not tilt_selected or state < 0)
 		if OS.has_feature("web"):
-			draw_button(settings_button(TILT_BUTTON), "Tilt", state == 2)
+			draw_button(settings_button(TILT_BUTTON), "Enable tilt", state == 2)
 		return
 	var title := "Unicorn Bounce"
 	var subtitle := "The Last Lantern  •  Carry four sparks to the beacon."
@@ -494,7 +537,9 @@ func draw_hud() -> void:
 
 func draw_touch_controls() -> void:
 	match mode:
-		Mode.PLAY: draw_button(MOBILE_BUTTON, "Pause")
+		Mode.PLAY:
+			draw_button(MOBILE_SETTINGS, "Settings")
+			draw_button(MOBILE_BUTTON, "Pause")
 		Mode.TITLE, Mode.PAUSED: draw_button(MOBILE_BUTTON, "Settings")
 		Mode.SETTINGS: draw_button(MOBILE_BUTTON, "Back")
 	if mode != Mode.PLAY:

@@ -30,7 +30,7 @@ const SETUP := """
   });
   motion.start = async () => {
     const generation = ++motion.generation;
-    motion.state = 0;
+    motion.state = 3;
     motion.axis = 0;
     motion.neutral = null;
     try {
@@ -48,13 +48,37 @@ const SETUP := """
     }
   };
   motion.stop = () => { ++motion.generation; motion.state = 0; motion.axis = 0; };
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = 'Enable tilt';
+  button.style.cssText = 'position:fixed;z-index:10;opacity:0;touch-action:manipulation';
+  button.addEventListener('click', () => motion.start());
+  motion.showButton = (x, y, w, h, width, height) => {
+    const canvas = document.getElementById('canvas');
+    if (!canvas) return;
+    const bounds = canvas.getBoundingClientRect();
+    const scale = Math.min(bounds.width / width, bounds.height / height);
+    Object.assign(button.style, {
+      left: bounds.left + (bounds.width - width * scale) / 2 + x * scale + 'px',
+      top: bounds.top + (bounds.height - height * scale) / 2 + y * scale + 'px',
+      width: w * scale + 'px',
+      height: h * scale + 'px',
+    });
+    if (!button.isConnected) document.body.append(button);
+  };
+  motion.hideButton = () => button.remove();
 })();
 """
 
-func enable() -> void:
+func show_button(rect: Rect2, viewport: Vector2) -> void:
 	if OS.has_feature("web"):
 		JavaScriptBridge.eval(SETUP, true)
-		JavaScriptBridge.eval("window.unicornMotion.start()", true)
+		JavaScriptBridge.eval("window.unicornMotion.showButton(%f,%f,%f,%f,%f,%f)" % [
+			rect.position.x, rect.position.y, rect.size.x, rect.size.y, viewport.x, viewport.y], true)
+
+func hide_button() -> void:
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.unicornMotion?.hideButton()", true)
 
 func disable() -> void:
 	if OS.has_feature("web"):
