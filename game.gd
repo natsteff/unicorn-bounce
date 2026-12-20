@@ -25,8 +25,8 @@ const BUILDING_REGIONS := [
 	Rect2(871, 94, 192, 218), Rect2(871, 312, 192, 166),
 	Rect2(871, 478, 192, 245), Rect2(871, 723, 192, 301),
 ]
-const MOBILE_BUTTON := Rect2(798, 16, 144, 61)
-const MOBILE_SETTINGS := Rect2(615, 16, 168, 61)
+const MOBILE_SETTINGS := Rect2(866, 16, 76, 72)
+const MOBILE_PAUSE := Rect2(704, 16, 146, 72)
 const STICK_BUTTON := Rect2(252, 0, 216, 56)
 const TILT_BUTTON := Rect2(492, 0, 216, 56)
 
@@ -136,19 +136,17 @@ func _input(event: InputEvent) -> void:
 				stick_touch = -1
 				stick_axis = 0.0
 			return
-		if mode == Mode.PLAY and MOBILE_SETTINGS.has_point(event.position):
-			open_settings()
-		elif MOBILE_BUTTON.has_point(event.position) and mode != Mode.INTRO:
+		if MOBILE_SETTINGS.has_point(event.position) and mode != Mode.INTRO:
 			match mode:
-				Mode.PLAY:
-					mode = Mode.PAUSED
-					stick_touch = -1
-					stick_axis = 0.0
-				Mode.TITLE, Mode.PAUSED:
+				Mode.TITLE, Mode.PLAY, Mode.PAUSED:
 					open_settings()
 				Mode.SETTINGS:
 					mode = settings_from
 					motion.hide_button()
+		elif mode == Mode.PLAY and MOBILE_PAUSE.has_point(event.position):
+			mode = Mode.PAUSED
+			stick_touch = -1
+			stick_axis = 0.0
 		elif mode == Mode.SETTINGS:
 			if settings_button(STICK_BUTTON).has_point(event.position):
 				tilt_selected = false
@@ -538,10 +536,10 @@ func draw_hud() -> void:
 func draw_touch_controls() -> void:
 	match mode:
 		Mode.PLAY:
-			draw_button(MOBILE_SETTINGS, "Settings")
-			draw_button(MOBILE_BUTTON, "Pause")
-		Mode.TITLE, Mode.PAUSED: draw_button(MOBILE_BUTTON, "Settings")
-		Mode.SETTINGS: draw_button(MOBILE_BUTTON, "Back")
+			draw_gear()
+			draw_button(MOBILE_PAUSE, "Pause")
+		Mode.TITLE, Mode.PAUSED: draw_gear()
+		Mode.SETTINGS: draw_button(MOBILE_SETTINGS, "Back")
 	if mode != Mode.PLAY:
 		return
 	if not tilt_selected or motion.status() != 2:
@@ -549,6 +547,15 @@ func draw_touch_controls() -> void:
 		draw_circle(center, 78, Color(0.04, 0.07, 0.13, 0.66))
 		draw_arc(center, 78, 0, TAU, 48, Color(0.78, 0.88, 1.0, 0.56), 3, true)
 		draw_circle(center + Vector2(stick_axis * 54, 0), 29, Color(0.80, 0.89, 1.0, 0.82), true, -1.0, true)
+
+func draw_gear() -> void:
+	var center := MOBILE_SETTINGS.get_center()
+	var ink := Color("#ffe8b7")
+	draw_rect(MOBILE_SETTINGS, Color("#13233a"))
+	draw_arc(center, 15.5, 0, TAU, 32, ink, 6.0, true)
+	for tooth in range(8):
+		var outward := Vector2.from_angle(TAU * tooth / 8)
+		draw_line(center + outward * 15, center + outward * 23, ink, 8.0, true)
 
 func draw_button(rect: Rect2, label: String, selected := false) -> void:
 	draw_rect(rect, Color("#365979") if selected else Color("#13233a"))
