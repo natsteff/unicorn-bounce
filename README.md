@@ -1,21 +1,45 @@
 # Unicorn Bounce, The Last Lantern
 
+**Version 0.2.0 · Playtest**
+
 ![Unicorn Bounce, The Last Lantern](logo.png)
 
-Climb 70 ledges from Lantern Village's street to the beacon above the clouds. Carry four sparks to the summit and land on the beacon to relight it.
+<p align="center">
+  <a href="https://natsteff.github.io/unicorn-bounce/"><img src="docs/play-now.svg" width="400" alt="Play Now! Unicorn Bounce, The Last Lantern version 0.2.0 Playtest"></a>
+</p>
 
-- **Controller:** Left stick or D-pad to steer, A to start or retry, B to pause.
-- **Keyboard:** Left/right or A/D to steer, Enter or Space to start or retry, Escape to pause.
-- **Phone browser:** Tap to start and drag the on-screen thumbstick sideways. Use **Use tilt** to steer by tipping the phone where the browser supports motion sensors. Hold it comfortably still while it calibrates. **Use stick** switches back. Portrait shows more of the same course above the unicorn.
-- The ball bounces automatically. Platforms are solid from above. Cyan springs boost the next leap, and cracked platforms crumble after a single bounce.
-- Land on a lantern checkpoint to unlock a higher respawn point. Sparks sit near the edges of ledges and persist when you fall. The ball glows at full charge.
+**[Play version 0.2.0 in your browser](https://natsteff.github.io/unicorn-bounce/)**
 
-## Run the browser build
+The beacon above Lantern Village has gone dark. A wizard shrinks you into a lantern ball small enough to bounce between the village windows. Collect four sparks, climb above the clouds, and land on the beacon to guide travelers home.
 
-Serve the `web/` directory over HTTP, for example with `python -m http.server 8000 --directory web` from this project directory. Open `http://localhost:8000/`.
+## Your climb
 
-## Export and host
+| Area | What to look for |
+| --- | --- |
+| Lantern Village | Bounce from the street onto ledges along the buildings. |
+| Lantern Rooftops | Cross gaps between wall ledges and floating platforms. Aim for the first cyan spring for a higher jump. |
+| Above the Clouds | Follow the floating platforms to the summit and land on the beacon with four sparks. |
 
-The Godot 4.5.1 project uses the Compatibility renderer. Install the matching export templates and export the **Web** preset to `web/index.html`. The checked-in preset uses a single thread and the full browser viewport.
+The ball bounces automatically. Steer onto the tops of platforms as you come down. Cracked ledges crumble after a bounce. Landing on a lantern checkpoint gives you a higher place to restart when you fall. Sparks are often near the ends of ledges, and you keep those you collect after falling. The ball glows when you have all four.
 
-Publish the contents of `web/` as the root of a GitHub Pages site, including `.nojekyll`. Keep the exported filenames together. Use the resulting Pages URL as the Chromium kiosk launch URL on Batocera.
+![Climbing past the village windows on the lower ledges](docs/lantern-village.png)
+
+## Controls
+
+| Action | Keyboard | Gamepad | Phone |
+| --- | --- | --- | --- |
+| Steer | Left / right or A / D | Left stick or D-pad | Virtual thumbstick or tilt |
+| Start or skip the intro | Enter or Space | A | Tap |
+| Pause or resume | Escape | B | Tap Pause, then tap to resume |
+
+**Phone or tablet?** Play in landscape or turn the phone upright to see more of the climb ahead. Open **Settings** on the title or pause screen to choose **Thumbstick** or **Tilt**. When enabling tilt, let the browser use motion sensors and hold the phone in a comfortable neutral position while it calibrates.
+
+## Add to your home screen
+
+- **iPhone or iPad** · Open the game in Safari. Choose **Share → Add to Home Screen**, then tap **Add**.
+- **Android** · Open the game in Chrome and use **Install app** or **Add to Home screen** from the browser menu.
+
+## Help test the game
+
+Tell us where you got stuck and what you were playing on. A screenshot or short recording can help pinpoint a difficult jump or a control problem. [Report an issue](https://github.com/natsteff/unicorn-bounce/issues).
+
