@@ -2,12 +2,13 @@
 
 ![Unicorn Bounce, The Last Lantern](logo.png)
 
-Carry four sparks up Lantern Village and land on the beacon to relight it.
+Climb 70 ledges from Lantern Village's street to the beacon above the clouds. Carry four sparks to the summit and land on the beacon to relight it.
 
 - **Controller:** Left stick or D-pad to steer, A to start or retry, B to pause.
 - **Keyboard:** Left/right or A/D to steer, Enter or Space to start or retry, Escape to pause.
+- **Phone browser:** Tap to start and drag the on-screen thumbstick sideways. Use **Use tilt** to steer by tipping the phone where the browser supports motion sensors. Hold it comfortably still while it calibrates. **Use stick** switches back. Portrait shows more of the same course above the unicorn.
 - The ball bounces automatically. Platforms are solid from above. Cyan springs boost the next leap, and cracked platforms crumble after a single bounce.
-- Land on the lantern checkpoint to unlock a higher respawn point. Sparks persist when you fall.
+- Land on a lantern checkpoint to unlock a higher respawn point. Sparks sit near the edges of ledges and persist when you fall. The ball glows at full charge.
 
 ## Run the browser build
 

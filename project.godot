@@ -4,11 +4,15 @@ config_version=5
 config/name="Unicorn Bounce, The Last Lantern"
 run/main_scene="res://game.tscn"
 config/features=PackedStringArray("4.5", "GL Compatibility")
+boot_splash/bg_color=Color(0.025, 0.045, 0.08, 1)
+boot_splash/image="res://logo.png"
+boot_splash/use_filter=true
 
 [display]
 window/size/viewport_width=960
 window/size/viewport_height=540
 window/stretch/mode="canvas_items"
+window/stretch/aspect="keep_width"
 
 [rendering]
 renderer/rendering_method="gl_compatibility"
