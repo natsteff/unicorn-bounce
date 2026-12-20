@@ -1,14 +1,14 @@
 # Unicorn Bounce, The Last Lantern
 
-**Version 0.3.2 · Playtest**
+**Version 0.3.3 · Playtest**
 
 ![Unicorn Bounce, The Last Lantern](logo.png)
 
 <p align="center">
-  <a href="https://natsteff.github.io/unicorn-bounce/"><img src="docs/play-now.svg" width="400" alt="Play Now! Unicorn Bounce, The Last Lantern version 0.3.2 Playtest"></a>
+  <a href="https://natsteff.github.io/unicorn-bounce/"><img src="docs/play-now.svg" width="400" alt="Play Now! Unicorn Bounce, The Last Lantern version 0.3.3 Playtest"></a>
 </p>
 
-**[Play version 0.3.2 in your browser](https://natsteff.github.io/unicorn-bounce/)**
+**[Play version 0.3.3 in your browser](https://natsteff.github.io/unicorn-bounce/)**
 
 The beacon above Lantern Village has gone dark. A wizard shrinks you into a lantern ball small enough to bounce between the village windows. Collect four sparks, climb above the clouds, and land on the beacon to guide travelers home.
 
@@ -39,6 +39,8 @@ The ball bounces automatically. Steer onto the tops of platforms as you come dow
 
 - **iPhone or iPad** · Open the game in Safari. Choose **Share → Add to Home Screen**, then tap **Add**.
 - **Android** · Open the game in Chrome and use **Install app** or **Add to Home screen** from the browser menu.
+
+The game checks for updates when opened and while it is in the foreground. An available update applies automatically at the title screen or after you finish a run.
 
 ## Help test the game
 

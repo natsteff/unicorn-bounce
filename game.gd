@@ -47,6 +47,7 @@ var squash := 0.0
 var previous_confirm := false
 var previous_pause := false
 var previous_restart := false
+var update_safe := true
 var scenery: Texture2D
 var ground_art: Texture2D
 var sky: Texture2D
@@ -256,6 +257,10 @@ func _physics_process(delta: float) -> void:
 		intro_time += delta
 		if intro_time >= 13.0:
 			mode = Mode.PLAY
+	var safe_now := mode == Mode.TITLE or mode == Mode.WON
+	if OS.has_feature("web") and safe_now != update_safe:
+		update_safe = safe_now
+		JavaScriptBridge.eval("window.unicornUpdater?.setSafe(%s)" % ("true" if safe_now else "false"), true)
 	queue_redraw()
 
 func advance(delta: float) -> void:
