@@ -41,6 +41,9 @@ func _init() -> void:
 	add_opening()
 	for row in range(11, TOP_ROW):
 		var y := START.position.y - ROW_HEIGHT * row
+		if row in [21, 34, 48, 62]:
+			platforms.append(Platform.new(Rect2(397, y, 166, 18), "crumble", 2, row))
+			continue
 		add_route_ledge(row, y, -1)
 		add_route_ledge(row, y, 1)
 		if row in [4, 8, 12, 17, 22, 27, 31, 37, 43, 49, 54, 59, 63, 67]:

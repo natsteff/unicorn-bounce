@@ -1,6 +1,6 @@
 extends Node2D
 
-enum Mode { TITLE, INTRO, PLAY, PAUSED, SETTINGS, WON }
+enum Mode { TITLE, INTRO, PLAY, PAUSED, SETTINGS, FINALE, WON }
 
 const WIDTH := 960.0
 const HEIGHT := 540.0
@@ -8,7 +8,7 @@ const PLAY_ZOOM := 1.33
 const RADIUS := 24.0
 const GRAVITY := 1650.0
 const BOUNCE := 785.0
-const SPRING := 1020.0
+const SPRING := 1500.0
 const LIFT_BOUNCE := 1120.0
 const SPEED := 475.0
 const REQUIRED_SPARKS := 4
@@ -50,6 +50,8 @@ var retry_until := 0.0
 var lost_sparks := 0
 var clock := 0.0
 var intro_time := 0.0
+var finale_time := 0.0
+var spring_camera := 0.0
 var squash := 0.0
 var previous_confirm := false
 var previous_pause := false
@@ -122,6 +124,7 @@ func reset_course() -> void:
 	respawn()
 
 func respawn() -> void:
+	spring_camera = 0.0
 	var surface := course.platforms[checkpoint_index].surface
 	position_in_course = Vector2(surface.get_center().x, surface.position.y - RADIUS)
 	reframe()
@@ -133,7 +136,7 @@ func visible_height() -> float:
 	return maxf(HEIGHT, get_viewport_rect().size.y)
 
 func world_zoom() -> float:
-	return 1.0 if mode == Mode.INTRO else PLAY_ZOOM
+	return 1.0 if mode == Mode.INTRO else lerpf(PLAY_ZOOM, 1.04, spring_camera)
 
 func world_height() -> float:
 	return visible_height() / world_zoom()
@@ -223,6 +226,9 @@ func confirm_action() -> void:
 	elif mode == Mode.INTRO:
 		mode = Mode.PLAY
 		reframe()
+	elif mode == Mode.FINALE:
+		finale_time = 13.0
+		mode = Mode.WON
 	elif mode == Mode.PAUSED:
 		mode = Mode.PLAY
 
@@ -287,6 +293,10 @@ func _physics_process(delta: float) -> void:
 		if intro_time >= 13.0:
 			mode = Mode.PLAY
 			reframe()
+	elif mode == Mode.FINALE:
+		finale_time += delta
+		if finale_time >= 13.0:
+			mode = Mode.WON
 	var wants_wake := mobile and tilt_selected and mode == Mode.PLAY
 	if wants_wake != keeping_screen_awake:
 		keeping_screen_awake = wants_wake
@@ -299,6 +309,7 @@ func _physics_process(delta: float) -> void:
 
 func advance(delta: float) -> void:
 	clock += delta
+	spring_camera = move_toward(spring_camera, 0.0, delta * 0.55)
 	for index in collected.keys():
 		if not checkpoint_sparks.has(index) and collected[index] <= clock:
 			collected.erase(index)
@@ -329,6 +340,7 @@ func advance(delta: float) -> void:
 			velocity.y = -BOUNCE
 			if kind == "spring":
 				velocity.y = -SPRING
+				spring_camera = 1.0
 			elif kind == "lift":
 				velocity.y = -LIFT_BOUNCE
 			squash = 0.25
@@ -339,7 +351,8 @@ func advance(delta: float) -> void:
 					checkpoint_index = hit
 					bank_sparks()
 			if kind == "beacon" and collected.size() >= REQUIRED_SPARKS:
-				mode = Mode.WON
+				finale_time = 0.0
+				mode = Mode.FINALE
 	position_in_course = next
 	view_top = lerpf(view_top, camera_target(next.y), minf(1.0, delta * 8.0))
 	var checkpoint_floor := course.platforms[checkpoint_index].surface.position.y
@@ -383,6 +396,11 @@ func landing(start: Vector2, finish: Vector2, delta := 0.0) -> int:
 	return hit
 
 func _draw() -> void:
+	if mode in [Mode.FINALE, Mode.WON]:
+		draw_finale()
+		if mode == Mode.WON:
+			draw_hud()
+		return
 	var height := clampf(-view_top / -Course.BEACON_Y, 0.0, 1.0)
 	var sky_mix := smoothstep(400.0, -Course.ROOF_Y + 700.0, -view_top)
 	var screen := Rect2(0, 0, WIDTH, visible_height())
@@ -475,33 +493,31 @@ func draw_ground() -> void:
 func draw_intro() -> void:
 	var floor_y := Course.START.position.y - view_top
 	var cast := smoothstep(3.5, 4.55, intro_time)
-	var shrink := smoothstep(4.6, 7.05, intro_time)
-	var transfer := smoothstep(7.3, 9.25, intro_time)
+	var shrink := smoothstep(4.6, 8.75, intro_time)
 	var roll := smoothstep(10.35, 12.8, intro_time)
 	var scene_fade := 1.0 - smoothstep(10.6, 12.6, intro_time)
-	var orb := Vector2(772, floor_y - RADIUS).lerp(Vector2(480, floor_y - RADIUS), roll)
+	var orb := Vector2(466, floor_y - RADIUS).lerp(Vector2(480, floor_y - RADIUS), roll)
 	var wizard_base := Vector2(329, floor_y + 12)
 	var wizard_angle := -0.11 * sin(cast * PI) + 0.023 * sin(intro_time * 1.8)
 	var staff := wizard_base + Vector2(128, -213).rotated(wizard_angle)
 	var full_size := Vector2(320, 312)
 	var size := full_size * lerpf(1.0, 0.101, shrink)
-	var entry_hop := 48.0 * sin(transfer * PI)
-	var horse := Vector2(585, floor_y + 9 - size.y * 0.46).lerp(orb, transfer)
-	horse.y -= entry_hop + 12.0 * sin(shrink * PI)
+	var horse := Vector2(635, floor_y + 9 - full_size.y * 0.46).lerp(orb, shrink)
+	horse.y -= 18.0 * sin(shrink * PI)
 	draw_rect(Rect2(0, 0, WIDTH, visible_height()), Color(0.015, 0.035, 0.075, 0.42 * scene_fade))
 	if story_art.size() == 2:
 		draw_set_transform(wizard_base, wizard_angle)
 		draw_texture_rect(story_art[0], Rect2(-136, -299, 280, 299), false, Color(1, 1, 1, scene_fade))
 		draw_set_transform(Vector2.ZERO)
 		draw_texture_rect(story_art[1], Rect2(horse - size / 2.0, size), false,
-			Color(1, 1, 1, 1.0 - smoothstep(0.83, 1.0, transfer)))
+			Color(1, 1, 1, 1.0 - smoothstep(0.83, 1.0, shrink)))
 	if cast > 0.0 and shrink < 1.0:
 		var strength := cast * (1.0 - shrink)
 		for mote in range(9):
 			var along := fposmod(intro_time * 1.9 - mote / 9.0, 1.0)
 			var offset := sin(along * PI) * 23.0 * sin(along * TAU * 2.0 + intro_time * 4.0)
 			draw_spark(staff.lerp(horse, along) + Vector2(0, offset), (17.0 + along * 19.0) * strength)
-	var merge := smoothstep(0.83, 1.0, transfer)
+	var merge := smoothstep(0.83, 1.0, shrink)
 	var shell := 1.0 - merge
 	draw_circle(orb, RADIUS, Color(0.22, 0.55, 0.81, 0.18 * shell))
 	draw_arc(orb, RADIUS - 1.0, 0, TAU, 42, Color(0.63, 0.87, 1.0, 0.75 * shell), 1.5, true)
@@ -509,15 +525,15 @@ func draw_intro() -> void:
 	if unicorn and merge > 0.0:
 		var ball := Vector2.ONE * RADIUS * 2.0
 		draw_texture_rect(unicorn, Rect2(orb - ball / 2.0, ball), false, Color(1, 1, 1, merge))
-	if transfer > 0.8 and transfer < 1.0:
-		draw_spark(orb, 66.0 * sin((transfer - 0.8) / 0.2 * PI))
+	if shrink > 0.8 and shrink < 1.0:
+		draw_spark(orb, 66.0 * sin((shrink - 0.8) / 0.2 * PI))
 	var message := "The village beacon has gone dark."
 	var detail := "Its light once guided travelers safely home."
 	if intro_time >= 9.25:
 		message = "Carry four sparks to the summit."
 		detail = "Bank three at checkpoints. Keep the last one burning."
 	elif intro_time >= 7.05:
-		message = "Now, into the lantern ball."
+		message = "The lantern ball will carry you."
 		detail = "Its spring will carry you up the village walls."
 	elif intro_time >= 3.4:
 		message = "Hold still. I can make you small enough to climb."
@@ -536,6 +552,72 @@ func draw_spark(at: Vector2, size: float) -> void:
 		draw_texture_rect(spark, Rect2(at - span / 2, span), false)
 	else:
 		draw_circle(at, size * 0.15, Color("#ffdb86"))
+
+func draw_finale() -> void:
+	var t := finale_time
+	var height := visible_height()
+	var reveal := smoothstep(4.2, 11.5, t)
+	var horizon := Rect2(0, 0, WIDTH, height)
+	draw_rect(horizon, Color("#08182c"))
+	if sky:
+		draw_backdrop(sky, 0.85, 1.0)
+	if scenery and reveal > 0.0:
+		var native := scenery.get_size()
+		var fit := maxf(WIDTH / native.x, height / native.y)
+		var size := native * fit * lerpf(1.65, 1.0, reveal)
+		draw_texture_rect(scenery, Rect2((horizon.size - size) * 0.5, size), false, Color(0.68, 0.77, 0.93, reveal))
+	draw_aurora(t, height, reveal)
+	if reveal < 1.0:
+		draw_beacon_ignition(Vector2(WIDTH * 0.5, height * 0.72), t, 1.0 - reveal)
+	if mode == Mode.FINALE:
+		var font := ThemeDB.fallback_font
+		var caption := "The valley has its light again." if reveal > 0.72 else "The Last Lantern"
+		draw_string(font, Vector2(0, height * 0.9), caption, HORIZONTAL_ALIGNMENT_CENTER, WIDTH, 29, Color("#fff1cd"))
+		var skip := "Tap to skip" if mobile else "A / Enter to skip"
+		draw_string(font, Vector2(0, height * 0.9 + 27), skip, HORIZONTAL_ALIGNMENT_CENTER, WIDTH, 16, Color("#dceaff"))
+
+func draw_aurora(t: float, height: float, reveal: float) -> void:
+	var strength := smoothstep(0.0, 0.8, reveal)
+	if strength <= 0:
+		return
+	var reach := lerpf(0.26, 1.16, reveal)
+	for ribbon in range(3):
+		var phase := t * 0.36 + ribbon * 1.29
+		var tint := [Color("#62ffd0"), Color("#6da5ff"), Color("#c68bff")][ribbon] as Color
+		for layer in range(4, -1, -1):
+			var points := PackedVector2Array()
+			var colors := PackedColorArray()
+			for i in range(33):
+				var u := i / 32.0
+				var x := WIDTH * (0.5 + (u - 0.5) * reach)
+				var y := height * (0.23 + ribbon * 0.073 + 0.048 * sin(u * TAU * 1.45 + phase))
+				y += 17.0 * sin(u * TAU * 3.0 - phase * 1.3)
+				points.append(Vector2(x, y - layer * 4.5))
+				colors.append(Color(tint, strength * sin(u * PI) * (0.65 if layer == 0 else 0.13)))
+			draw_polyline_colors(points, colors, 3.2 if layer == 0 else 10.0 + layer * 3.0, true)
+
+func draw_beacon_ignition(at: Vector2, t: float, opacity: float) -> void:
+	if platform_art.size() > 5:
+		draw_texture_rect(platform_art[5], Rect2(at + Vector2(-125, -18), Vector2(250, 66)), false, Color(1, 1, 1, opacity))
+	var burst := smoothstep(0.65, 2.3, t)
+	var bolt := smoothstep(0.2, 1.1, t)
+	for ember in range(4):
+		var angle := t * 2.3 + TAU * ember / 4.0
+		draw_spark(at + Vector2.from_angle(angle) * lerpf(135.0, 1.0, bolt), 28.0 * (1.0 - burst) * opacity)
+	if burst <= 0.0:
+		return
+	for halo in range(7, 0, -1):
+		draw_circle(at, halo * 28.0 * burst, Color(1.0, 0.38, 0.08, 0.055 * opacity))
+	for particle in range(72):
+		var life := fposmod(t * 0.61 + particle * 0.173, 1.0)
+		var spread := sin(particle * 2.399) * (32 + 125 * life)
+		var rise := (65 + (particle * 13 % 200)) * life * burst
+		var flame := at + Vector2(spread * burst, -rise)
+		var heat := Color("#fff7bc").lerp(Color("#ff561b"), life)
+		draw_circle(flame, (2.0 + (particle % 7)) * (1.0 - life) * burst, Color(heat, (1.0 - life) * opacity))
+	for plume in range(5):
+		var offset := sin(t * 4.8 + plume * 1.8) * (11.0 + plume * 6.0)
+		draw_spark(at + Vector2(offset, -(24 + plume * 30) * burst), (104.0 - plume * 12.0) * opacity * burst)
 
 func draw_charge(at: Vector2) -> void:
 	for index in range(7, 0, -1):
