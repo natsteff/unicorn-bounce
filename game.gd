@@ -857,6 +857,10 @@ func draw_hud() -> void:
 		objective = "Fully charged  •  Reach the beacon"
 	elif checkpoint_sparks.size() == REQUIRED_SPARKS - 1:
 		objective = "Find a live spark for the beacon"
+	if camera_row in [30, 44]:
+		objective = "Left: steady  •  Right: spring shortcut"
+	elif camera_row == 60:
+		objective = "Left: wide ledges  •  Right: cracked ledge"
 	if clock < extinguished_until:
 		objective = "A spark went out"
 	if clock < retry_until:

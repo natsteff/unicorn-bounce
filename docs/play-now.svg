@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 84" width="400" height="84" role="img" aria-labelledby="title">
-  <title id="title">Play Now, version 0.7.1 Playtest</title>
+  <title id="title">Play Now, version 0.8.0 Playtest</title>
   <rect x="2" y="2" width="396" height="80" rx="14" fill="#101e38" stroke="#e8b769" stroke-width="2"/>
   <path d="M39 24L66 42 39 60Z" fill="#73dcff"/>
   <text x="229" y="37" text-anchor="middle" font-family="system-ui, sans-serif" font-size="25" font-weight="700" fill="#fff1cb">PLAY NOW</text>
-  <text x="229" y="61" text-anchor="middle" font-family="system-ui, sans-serif" font-size="15" fill="#c6e3f6">Version 0.7.1 · Playtest</text>
+  <text x="229" y="61" text-anchor="middle" font-family="system-ui, sans-serif" font-size="15" fill="#c6e3f6">Version 0.8.0 · Playtest</text>
 </svg>
