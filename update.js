@@ -6,6 +6,7 @@
   let safe = true;
   let previousController = workers.controller;
   let reloadPending = false;
+  let activating = false;
   let reloading = false;
   let lastCheck = -Infinity;
 
@@ -14,9 +15,10 @@
     if (reloadPending) {
       reloading = true;
       window.location.reload();
-    } else {
+    } else if (registration?.waiting && !activating) {
       // Godot's claim message activates without navigating other open tabs.
-      registration?.waiting?.postMessage("claim");
+      activating = true;
+      registration.waiting.postMessage("claim");
     }
   }
 
@@ -28,9 +30,10 @@
   };
 
   workers.addEventListener("controllerchange", () => {
-    if (previousController && workers.controller !== previousController) {
+    if ((previousController || activating) && workers.controller !== previousController) {
       reloadPending = true;
     }
+    activating = false;
     previousController = workers.controller;
     applyWhenSafe();
   });
