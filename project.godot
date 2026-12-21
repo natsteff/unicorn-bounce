@@ -2,8 +2,8 @@ config_version=5
 
 [application]
 config/name="Unicorn Bounce, The Last Lantern"
-config/version="0.6.0"
-config/icon="res://unicorn-bounce-icon.png"
+config/version="0.7.0"
+config/icon="res://unicorn-ball.png"
 run/main_scene="res://game.tscn"
 config/features=PackedStringArray("4.5", "GL Compatibility")
 boot_splash/bg_color=Color(0.025, 0.045, 0.08, 1)

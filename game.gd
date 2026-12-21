@@ -455,7 +455,7 @@ func advance(delta: float) -> void:
 					var newly_reached := checkpoint_index != hit
 					var banked_before := checkpoint_sparks.size()
 					checkpoint_index = hit
-					bank_sparks()
+					bank_sparks(platform.row)
 					if newly_reached or banked_before < checkpoint_sparks.size():
 						game_audio.play("checkpoint", -15.0)
 			var launch_height := 820.0 if kind == "spring" else (525.0 if kind == "lift" else 0.0)
@@ -475,10 +475,10 @@ func landed_below_crumble(landing_y: float) -> bool:
 			return true
 	return false
 
-func bank_sparks() -> void:
-	# Leave one live flame for the final approach to the beacon.
+func bank_sparks(row: int) -> void:
+	var capacity := mini(REQUIRED_SPARKS - 1, floori(row / 10.0))
 	for index in collected:
-		if checkpoint_sparks.size() >= REQUIRED_SPARKS - 1:
+		if checkpoint_sparks.size() >= capacity:
 			break
 		checkpoint_sparks[index] = collected[index]
 
@@ -787,6 +787,10 @@ func draw_hud() -> void:
 	draw_rect(Rect2(18, 17, 305, 88), Color(0.06, 0.10, 0.17, 0.91))
 	draw_string(font, Vector2(30, 42), "%s  •  %d / %d sparks" % [section, collected.size(), REQUIRED_SPARKS], HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("#ffe8b7"))
 	var objective := "Bank sparks at lanterns"
+	if camera_row == 0:
+		objective = "Steer left to the first ledge"
+	elif checkpoint_sparks.size() > 0 and checkpoint_sparks.size() < REQUIRED_SPARKS - 1:
+		objective = "Banked %d / 3  •  Find the next lantern" % checkpoint_sparks.size()
 	if collected.size() == REQUIRED_SPARKS:
 		objective = "Fully charged  •  Reach the beacon"
 	elif checkpoint_sparks.size() == REQUIRED_SPARKS - 1:
