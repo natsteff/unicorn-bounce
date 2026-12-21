@@ -67,6 +67,38 @@ const SETUP := """
     if (!button.isConnected) document.body.append(button);
   };
   motion.hideButton = () => button.remove();
+  let wantsWake = false;
+  let wakeLock = null;
+  let requesting = false;
+  async function refreshWakeLock() {
+    if (!wantsWake || document.hidden) {
+      if (wakeLock) {
+        const old = wakeLock;
+        wakeLock = null;
+        await old.release().catch(() => {});
+      }
+      return;
+    }
+    if (requesting || (wakeLock && !wakeLock.released) || !navigator.wakeLock) return;
+    requesting = true;
+    try {
+      const acquired = await navigator.wakeLock.request('screen');
+      if (!wantsWake || document.hidden) {
+        await acquired.release();
+      } else {
+        wakeLock = acquired;
+      }
+    } catch (_) {
+      // Sleep remains under browser and system control when access is denied.
+    } finally {
+      requesting = false;
+    }
+  }
+  motion.keepAwake = (enabled) => {
+    wantsWake = enabled;
+    refreshWakeLock();
+  };
+  document.addEventListener('visibilitychange', refreshWakeLock);
 })();
 """
 
@@ -79,6 +111,10 @@ func show_button(rect: Rect2, viewport: Vector2) -> void:
 func hide_button() -> void:
 	if OS.has_feature("web"):
 		JavaScriptBridge.eval("window.unicornMotion?.hideButton()", true)
+
+func keep_awake(enabled: bool) -> void:
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.unicornMotion?.keepAwake(%s)" % ("true" if enabled else "false"), true)
 
 func disable() -> void:
 	if OS.has_feature("web"):

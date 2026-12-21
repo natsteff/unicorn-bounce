@@ -4,6 +4,7 @@ enum Mode { TITLE, INTRO, PLAY, PAUSED, SETTINGS, WON }
 
 const WIDTH := 960.0
 const HEIGHT := 540.0
+const PLAY_ZOOM := 1.33
 const RADIUS := 24.0
 const GRAVITY := 1650.0
 const BOUNCE := 785.0
@@ -30,8 +31,9 @@ const BUILDING_REGIONS := [
 ]
 const MOBILE_SETTINGS := Rect2(866, 16, 76, 72)
 const MOBILE_PAUSE := Rect2(704, 16, 146, 72)
-const STICK_BUTTON := Rect2(252, 0, 216, 56)
-const TILT_BUTTON := Rect2(492, 0, 216, 56)
+const STICK_BUTTON := Rect2(252, 8, 216, 60)
+const TILT_BUTTON := Rect2(492, 8, 216, 60)
+const SETTINGS_BACK := Rect2(372, 91, 216, 60)
 
 var course := Course.new()
 var mode: Mode = Mode.TITLE
@@ -53,6 +55,7 @@ var previous_confirm := false
 var previous_pause := false
 var previous_restart := false
 var update_safe := true
+var keeping_screen_awake := false
 var scenery: Texture2D
 var ground_art: Texture2D
 var sky: Texture2D
@@ -129,9 +132,19 @@ func respawn() -> void:
 func visible_height() -> float:
 	return maxf(HEIGHT, get_viewport_rect().size.y)
 
+func world_zoom() -> float:
+	return 1.0 if mode == Mode.INTRO else PLAY_ZOOM
+
+func world_height() -> float:
+	return visible_height() / world_zoom()
+
+func camera_target(player_y: float) -> float:
+	var checkpoint_floor := course.platforms[checkpoint_index].surface.position.y
+	var lowest_view := minf(0.0, checkpoint_floor - world_height() + 75.0)
+	return minf(lowest_view, player_y - maxf(140.0, world_height() - 130.0))
+
 func reframe() -> void:
-	var bottom_margin := 210.0 if visible_height() > HEIGHT + 90.0 else 75.0
-	view_top = minf(0.0, position_in_course.y + RADIUS - (visible_height() - bottom_margin))
+	view_top = camera_target(position_in_course.y)
 	if mode == Mode.SETTINGS:
 		show_tilt_button()
 
@@ -150,21 +163,18 @@ func _input(event: InputEvent) -> void:
 				stick_touch = -1
 				stick_axis = 0.0
 			return
-		if MOBILE_SETTINGS.has_point(event.position) and mode != Mode.INTRO:
-			match mode:
-				Mode.TITLE, Mode.PLAY, Mode.PAUSED:
-					open_settings()
-				Mode.SETTINGS:
-					mode = settings_from
-					motion.hide_button()
+		if mode == Mode.SETTINGS:
+			if settings_button(STICK_BUTTON).has_point(event.position):
+				tilt_selected = false
+				motion.disable()
+			elif settings_button(SETTINGS_BACK).has_point(event.position):
+				close_settings()
+		elif MOBILE_SETTINGS.has_point(event.position) and mode in [Mode.TITLE, Mode.PLAY, Mode.PAUSED]:
+			open_settings()
 		elif mode == Mode.PLAY and MOBILE_PAUSE.has_point(event.position):
 			mode = Mode.PAUSED
 			stick_touch = -1
 			stick_axis = 0.0
-		elif mode == Mode.SETTINGS:
-			if settings_button(STICK_BUTTON).has_point(event.position):
-				tilt_selected = false
-				motion.disable()
 		elif mode == Mode.PAUSED and restart_button().has_point(event.position):
 			restart_checkpoint()
 		elif mode != Mode.PLAY:
@@ -176,7 +186,7 @@ func _input(event: InputEvent) -> void:
 		stick_axis = clampf((event.position.x - stick_center().x) / 76.0, -1.0, 1.0)
 
 func settings_button(button: Rect2) -> Rect2:
-	return Rect2(Vector2(button.position.x, visible_height() * 0.5 + 8.0), button.size)
+	return Rect2(Vector2(button.position.x, visible_height() * 0.5 + button.position.y), button.size)
 
 func restart_button() -> Rect2:
 	return Rect2(330, visible_height() * 0.5 + 28.0, 300, 48)
@@ -197,6 +207,10 @@ func open_settings() -> void:
 	stick_axis = 0.0
 	show_tilt_button()
 
+func close_settings() -> void:
+	mode = settings_from
+	motion.hide_button()
+
 func show_tilt_button() -> void:
 	motion.show_button(settings_button(TILT_BUTTON), Vector2(WIDTH, visible_height()))
 
@@ -205,7 +219,11 @@ func confirm_action() -> void:
 		reset_course()
 		intro_time = 0.0
 		mode = Mode.INTRO
-	elif mode == Mode.INTRO or mode == Mode.PAUSED:
+		reframe()
+	elif mode == Mode.INTRO:
+		mode = Mode.PLAY
+		reframe()
+	elif mode == Mode.PAUSED:
 		mode = Mode.PLAY
 
 func read_buttons() -> Vector2:
@@ -257,6 +275,8 @@ func _physics_process(delta: float) -> void:
 			mode = Mode.PAUSED
 		elif mode == Mode.PAUSED:
 			mode = Mode.PLAY
+		elif mode == Mode.SETTINGS:
+			close_settings()
 	previous_confirm = confirm
 	previous_pause = pause
 	previous_restart = restart
@@ -266,6 +286,11 @@ func _physics_process(delta: float) -> void:
 		intro_time += delta
 		if intro_time >= 13.0:
 			mode = Mode.PLAY
+			reframe()
+	var wants_wake := mobile and tilt_selected and mode == Mode.PLAY
+	if wants_wake != keeping_screen_awake:
+		keeping_screen_awake = wants_wake
+		motion.keep_awake(wants_wake)
 	var safe_now := mode == Mode.TITLE or mode == Mode.WON
 	if OS.has_feature("web") and safe_now != update_safe:
 		update_safe = safe_now
@@ -316,11 +341,9 @@ func advance(delta: float) -> void:
 			if kind == "beacon" and collected.size() >= REQUIRED_SPARKS:
 				mode = Mode.WON
 	position_in_course = next
+	view_top = lerpf(view_top, camera_target(next.y), minf(1.0, delta * 8.0))
 	var checkpoint_floor := course.platforms[checkpoint_index].surface.position.y
-	var lowest_view := minf(0.0, checkpoint_floor - visible_height() + 75.0)
-	var camera_target := minf(lowest_view, next.y - maxf(225.0, visible_height() - HEIGHT + 225.0))
-	view_top = lerpf(view_top, camera_target, minf(1.0, delta * 8.0))
-	if next.y > view_top + visible_height() + RADIUS:
+	if next.y > maxf(view_top + world_height(), checkpoint_floor + 75.0) + RADIUS:
 		restart_checkpoint()
 
 func landed_below_crumble(landing_y: float) -> bool:
@@ -369,6 +392,10 @@ func _draw() -> void:
 	if sky and sky_mix > 0.0:
 		draw_backdrop(sky, height, sky_mix)
 	draw_rect(screen, Color(0.05, 0.08, 0.18, 0.10))
+	var zoom := world_zoom()
+	var span := WIDTH / zoom
+	var left := clampf(position_in_course.x - span * 0.5, 0.0, WIDTH - span)
+	draw_set_transform(Vector2(-left * zoom, 0), 0.0, Vector2.ONE * zoom)
 	draw_buildings()
 	draw_ground()
 	for index in range(course.platforms.size()):
@@ -380,7 +407,7 @@ func _draw() -> void:
 		for index in range(course.sparks.size()):
 			if spark_available(index):
 				var at := course.sparks[index] - Vector2(0, view_top)
-				if at.y > -32 and at.y < screen.size.y + 32:
+				if at.y > -32 and at.y < world_height() + 32:
 					at.y += sin(clock * 3.5 + index) * 3.0
 					draw_spark(at, 43.0 + sin(clock * 6.0 + index) * 4.0)
 	var player := position_in_course - Vector2(0, view_top)
@@ -403,6 +430,7 @@ func _draw() -> void:
 		var burn := 1.0 if checkpoint_sparks.has(index) else clampf((collected[index] - clock) / SPARK_BURN, 0.0, 1.0)
 		draw_spark(orbit, lerpf(12.0, 22.0, burn))
 		slot += 1
+	draw_set_transform(Vector2.ZERO)
 	draw_hud()
 	if touch_layout():
 		draw_touch_controls()
@@ -432,12 +460,12 @@ func draw_buildings() -> void:
 		draw_facade_piece(shell, edge, top, wall_top)
 
 func draw_facade_piece(piece: int, x: float, top: float, bottom: float) -> void:
-	if bottom >= view_top and top <= view_top + visible_height():
+	if bottom >= view_top and top <= view_top + world_height():
 		draw_texture_rect(buildings[piece], Rect2(x, top - view_top, 200.0, bottom - top + 1.0), false)
 
 func draw_ground() -> void:
 	var top := Course.START.position.y - view_top
-	var height := visible_height() - top
+	var height := world_height() - top
 	if height <= 0.0:
 		return
 	draw_rect(Rect2(0, top, WIDTH, height), Color("#261b16"))
@@ -526,12 +554,8 @@ func draw_platform(index: int) -> void:
 	var surface := platform.surface_at(clock)
 	var kind := platform.kind
 	surface.position.y -= view_top
-	if surface.position.y < -90.0 or surface.position.y > visible_height() + 25.0:
+	if surface.position.y < -90.0 or surface.position.y > world_height() + 25.0:
 		return
-	if kind == "lift":
-		var track := Vector2(platform.surface.get_center().x, surface.position.y + 8.0)
-		draw_line(track - Vector2(64, 0), track + Vector2(64, 0), Color("#80bfcab0"), 3.0, true)
-		draw_rect(Rect2(surface.position, Vector2(surface.size.x, 5)), Color("#80e8f0"))
 	if fallen_platforms.has(index):
 		var age: float = clock - fallen_platforms[index]
 		if age < 0.45:
@@ -595,10 +619,15 @@ func draw_hud() -> void:
 		return
 	draw_rect(Rect2(0, 0, WIDTH, visible_height()), Color(0.025, 0.05, 0.1, 0.71))
 	var panel_top := visible_height() * 0.5 - 96.0
-	draw_rect(Rect2(162, panel_top, 636, 192), Color("#13233a"))
+	var panel_height := 192.0
+	if mode == Mode.SETTINGS:
+		panel_top = visible_height() * 0.5 - 150.0
+		panel_height = 324.0
+	draw_rect(Rect2(162, panel_top, 636, panel_height), Color("#13233a"))
 	draw_rect(Rect2(162, panel_top, 636, 3), Color("#ffc878"))
 	if mode == Mode.SETTINGS:
-		draw_string(font, Vector2(172, panel_top + 47), "Steering settings", HORIZONTAL_ALIGNMENT_CENTER, 616, 32, Color("#ffe4af"))
+		draw_string(font, Vector2(172, panel_top + 56), "Settings", HORIZONTAL_ALIGNMENT_CENTER, 616, 38, Color("#ffe4af"))
+		draw_string(font, Vector2(172, panel_top + 91), "Steering", HORIZONTAL_ALIGNMENT_CENTER, 616, 25, Color("#ffe4af"))
 		var state := motion.status() if tilt_selected else 0
 		var hint := "Choose how to steer on this device."
 		if tilt_selected:
@@ -607,10 +636,11 @@ func draw_hud() -> void:
 				hint = "No motion data. Try Safari or use the thumbstick."
 			elif state == 3:
 				hint = "Allow motion access if your browser asks."
-		draw_string(font, Vector2(172, panel_top + 77), hint, HORIZONTAL_ALIGNMENT_CENTER, 616, 19, Color("#dcecff"))
+		draw_string(font, Vector2(172, panel_top + 125), hint, HORIZONTAL_ALIGNMENT_CENTER, 616, 21, Color("#dcecff"))
 		draw_button(settings_button(STICK_BUTTON), "Thumbstick", not tilt_selected or state < 0)
 		if OS.has_feature("web"):
 			draw_button(settings_button(TILT_BUTTON), "Enable tilt", state == 2)
+		draw_button(settings_button(SETTINGS_BACK), "Back")
 		return
 	var title := "Unicorn Bounce"
 	var subtitle := "The Last Lantern  •  Carry four sparks to the beacon."
@@ -638,7 +668,6 @@ func draw_touch_controls() -> void:
 			draw_gear()
 			draw_button(MOBILE_PAUSE, "Pause")
 		Mode.TITLE, Mode.PAUSED: draw_gear()
-		Mode.SETTINGS: draw_button(MOBILE_SETTINGS, "Back")
 	if mode != Mode.PLAY:
 		return
 	if not tilt_selected or motion.status() != 2:
