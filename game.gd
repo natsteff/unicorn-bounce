@@ -77,6 +77,8 @@ var keeping_screen_awake := false
 var scenery: Texture2D
 var ground_art: Texture2D
 var sky: Texture2D
+var beacon_brazier: Texture2D
+var aurora_village: Texture2D
 var unicorn: Texture2D
 var spark: Texture2D
 var story_art: Array[Texture2D] = []
@@ -94,6 +96,8 @@ func _ready() -> void:
 	scenery = load_texture("res://lantern-village.png")
 	ground_art = load_texture("res://lantern-dirt.png")
 	sky = load_texture("res://above-the-clouds.png")
+	beacon_brazier = load_texture("res://beacon-brazier.png")
+	aurora_village = load_texture("res://aurora-village.png")
 	unicorn = load_texture("res://unicorn-ball.png")
 	spark = load_texture("res://lantern-spark.png")
 	story_art = split_story_art(load_texture("res://wizard-and-unicorn.png"))
@@ -725,9 +729,14 @@ func draw_finale() -> void:
 		var fit := maxf(WIDTH / native.x, height / native.y)
 		var size := native * fit * lerpf(1.65, 1.0, reveal)
 		draw_texture_rect(scenery, Rect2((horizon.size - size) * 0.5, size), false, Color(0.68, 0.77, 0.93, reveal))
-	draw_aurora(t, height, reveal)
-	if reveal < 1.0:
-		draw_beacon_ignition(Vector2(WIDTH * 0.5, height * 0.72), t, 1.0 - reveal)
+	if aurora_village and reveal > 0.0:
+		var native := aurora_village.get_size()
+		var fit := maxf(WIDTH / native.x, height / native.y)
+		var size := native * fit * lerpf(1.65, 1.0, reveal)
+		draw_aurora_reveal(Rect2((horizon.size - size) * 0.5, size), t, reveal)
+	var summit_opacity := 1.0 - smoothstep(4.2, 8.0, t)
+	if summit_opacity > 0.0:
+		draw_beacon_ignition(Vector2(WIDTH * 0.5, height * 0.72), t, summit_opacity)
 	if mode == Mode.FINALE:
 		var font := ThemeDB.fallback_font
 		var caption := "The valley has its light again." if reveal > 0.72 else "The Last Lantern"
@@ -735,30 +744,32 @@ func draw_finale() -> void:
 		var skip := "Tap to skip" if mobile else "A / Enter to skip"
 		draw_string(font, Vector2(0, height * 0.9 + 27), skip, HORIZONTAL_ALIGNMENT_CENTER, WIDTH, 16, Color("#dceaff"))
 
-func draw_aurora(t: float, height: float, reveal: float) -> void:
-	var strength := smoothstep(0.0, 0.8, reveal)
-	if strength <= 0:
-		return
-	var reach := lerpf(0.26, 1.16, reveal)
-	for ribbon in range(3):
-		var phase := t * 0.36 + ribbon * 1.29
-		var tint := [Color("#62ffd0"), Color("#6da5ff"), Color("#c68bff")][ribbon] as Color
-		for layer in range(4, -1, -1):
+func draw_aurora_reveal(rect: Rect2, time: float, reveal: float) -> void:
+	# Blend the photographed-style curtains outward and let the sky shimmer.
+	const STRIPS := 16
+	for column in STRIPS:
+		for band in 2:
+			var left := float(column) / STRIPS
+			var right := float(column + 1) / STRIPS
+			var top := 0.0 if band == 0 else 0.50
+			var bottom := 0.50 if band == 0 else 1.0
+			var uv := PackedVector2Array([Vector2(left, top), Vector2(right, top),
+				Vector2(right, bottom), Vector2(left, bottom)])
 			var points := PackedVector2Array()
 			var colors := PackedColorArray()
-			for i in range(33):
-				var u := i / 32.0
-				var x := WIDTH * (0.5 + (u - 0.5) * reach)
-				var y := height * (0.23 + ribbon * 0.073 + 0.048 * sin(u * TAU * 1.45 + phase))
-				y += 17.0 * sin(u * TAU * 3.0 - phase * 1.3)
-				points.append(Vector2(x, y - layer * 4.5))
-				colors.append(Color(tint, strength * sin(u * PI) * (0.65 if layer == 0 else 0.13)))
-			draw_polyline_colors(points, colors, 3.2 if layer == 0 else 10.0 + layer * 3.0, true)
+			for point in uv:
+				points.append(rect.position + point * rect.size)
+				var spread := absf(point.x - 0.5) * 0.70
+				var alpha := smoothstep(spread, spread + 0.65, reveal)
+				var shimmer := (1.0 - point.y) * 0.10 * sin(time * 1.3 - point.x * 10.0)
+				colors.append(Color(1.0 + shimmer, 1.0 + shimmer, 1.0, alpha))
+			draw_polygon(points, colors, uv, aurora_village)
 
 func draw_beacon_ignition(at: Vector2, t: float, opacity: float) -> void:
 	if platform_art.size() > 3:
 		draw_texture_rect(platform_art[3], Rect2(at + Vector2(-125, 0), Vector2(250, 66)), false, Color(1, 1, 1, opacity))
-	draw_brazier(at, opacity)
+	draw_brazier(at, opacity, 1.35)
+	at.y -= 53.0
 	var burst := smoothstep(0.65, 2.3, t)
 	var bolt := smoothstep(0.2, 1.1, t)
 	for ember in range(4):
@@ -779,12 +790,11 @@ func draw_beacon_ignition(at: Vector2, t: float, opacity: float) -> void:
 		var offset := sin(t * 4.8 + plume * 1.8) * (11.0 + plume * 6.0)
 		draw_spark(at + Vector2(offset, -(24 + plume * 30) * burst), (104.0 - plume * 12.0) * opacity * burst)
 
-func draw_brazier(at: Vector2, opacity := 1.0) -> void:
-	draw_rect(Rect2(at + Vector2(-16, -19), Vector2(32, 20)), Color(0.27, 0.19, 0.15, opacity))
-	var bowl := PackedVector2Array([at + Vector2(-32, -34), at + Vector2(32, -34),
-		at + Vector2(18, -17), at + Vector2(-18, -17)])
-	draw_colored_polygon(bowl, Color(0.41, 0.27, 0.18, opacity))
-	draw_line(at + Vector2(-32, -34), at + Vector2(32, -34), Color(0.94, 0.72, 0.42, opacity), 3.0, true)
+func draw_brazier(at: Vector2, opacity := 1.0, scale_factor := 1.0) -> void:
+	if beacon_brazier:
+		var size := Vector2(76.0, 72.0) * scale_factor
+		var base := at - size * Vector2(0.5, 0.9)
+		draw_texture_rect(beacon_brazier, Rect2(base, size), false, Color(1, 1, 1, opacity))
 
 func draw_charge(at: Vector2) -> void:
 	for index in range(7, 0, -1):
