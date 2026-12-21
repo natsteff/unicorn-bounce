@@ -22,7 +22,7 @@ class Platform:
 	func _init(rect: Rect2, behavior: String, sprite: int, tier: int, mount := 0) -> void:
 		surface = rect
 		kind = behavior
-		art = sprite
+		art = 5 if behavior == "checkpoint" else (3 if sprite == 5 else sprite)
 		row = tier
 		wall = mount
 
@@ -37,7 +37,7 @@ var platforms: Array[Platform] = []
 var sparks: Array[Vector2] = []
 
 func _init() -> void:
-	platforms.append(Platform.new(START, "stone", 5, 0))
+	platforms.append(Platform.new(START, "stone", 3, 0))
 	add_opening()
 	add_rooftops()
 	for row in range(SKY_ROW + 1, TOP_ROW):
@@ -51,7 +51,7 @@ func _init() -> void:
 			var center := 480.0 + 24.0 * sin(row * 1.2)
 			var kind := "crumble" if row % 2 == 0 else "stone"
 			platforms.append(Platform.new(Rect2(center - 64, y + 30, 128, 18), kind, 2 if kind == "crumble" else 3, row))
-	platforms.append(Platform.new(Rect2(360, BEACON_Y, 240, 18), "beacon", 5, TOP_ROW))
+	platforms.append(Platform.new(Rect2(360, BEACON_Y, 240, 18), "beacon", 3, TOP_ROW))
 
 func add_opening() -> void:
 	add_ledge(1, 365.0, 148.0, "stone", 0, -1)
@@ -64,7 +64,7 @@ func add_opening() -> void:
 	add_ledge(7, 312.0, 138.0, "stone", 0, -1)
 	add_ledge(8, 496.0, 140.0)
 	add_ledge(9, 676.0, 145.0, "stone", 0, 1)
-	add_ledge(10, 487.0, 180.0, "checkpoint", 5)
+	add_ledge(10, 487.0, 180.0, "checkpoint")
 	platforms.append(Platform.new(Rect2(760, START.position.y - 289, 84, 18), "stone", 3, 2))
 	sparks.append(Vector2(255, START.position.y - ROW_HEIGHT * 3 - 61.0))
 	sparks.append(Vector2(411, START.position.y - ROW_HEIGHT * 7 - 68.0))
@@ -81,10 +81,13 @@ func add_rooftops() -> void:
 	add_ledge(17, 643.0, 118.0)
 	add_ledge(18, 502.0, 112.0)
 	add_ledge(19, 641.0, 150.0)
-	add_ledge(20, 471.0, 164.0, "checkpoint", 5)
+	add_ledge(20, 471.0, 164.0, "checkpoint")
 	add_ledge(21, 315.0, 125.0, "crumble", 2)
+	var fork_y := START.position.y - ROW_HEIGHT * 21.0
+	platforms.append(Platform.new(Rect2(535, fork_y + 72, 196, 18), "stone", 3, 21))
+	platforms.append(Platform.new(Rect2(625, fork_y - 76, 144, 18), "stone", 3, 22))
 	add_ledge(22, 487.0, 120.0)
-	add_ledge(23, 660.0, 112.0)
+	add_ledge(23, 327.0, 116.0)
 	add_ledge(24, 518.0, 113.0)
 	add_ledge(25, 370.0, 151.0)
 	sparks.append(Vector2(737, START.position.y - ROW_HEIGHT * 18 - 48.0))
@@ -109,7 +112,6 @@ func add_route_ledge(row: int, y: float, side: int) -> void:
 		art = 4
 	elif row % 10 == 0:
 		kind = "checkpoint"
-		art = 5
 	elif row % 4 == 0 and is_detour:
 		kind = "crumble"
 		art = 2

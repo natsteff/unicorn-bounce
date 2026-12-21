@@ -36,7 +36,9 @@ const MOBILE_SETTINGS := Rect2(866, 16, 76, 72)
 const MOBILE_PAUSE := Rect2(704, 16, 146, 72)
 const STICK_BUTTON := Rect2(252, 8, 216, 60)
 const TILT_BUTTON := Rect2(492, 8, 216, 60)
-const SETTINGS_BACK := Rect2(372, 91, 216, 60)
+const SETTINGS_HELP := Rect2(252, 91, 216, 60)
+const SETTINGS_CLOSE := Rect2(492, 91, 216, 60)
+const HELP_BACK := Rect2(372, 157, 216, 60)
 
 var course := Course.new()
 var mode: Mode = Mode.TITLE
@@ -68,6 +70,8 @@ var squash := 0.0
 var previous_confirm := false
 var previous_pause := false
 var previous_restart := false
+var previous_help := false
+var help_open := false
 var update_safe := true
 var keeping_screen_awake := false
 var scenery: Texture2D
@@ -172,7 +176,7 @@ func camera_target(player_y: float, zoom: float) -> float:
 func reframe() -> void:
 	camera_scroll_elapsed = CAMERA_SCROLL_TIME
 	update_camera(0.0)
-	if mode == Mode.SETTINGS:
+	if mode == Mode.SETTINGS and not help_open and mobile:
 		show_tilt_button()
 
 func frame_landing(at: Vector2, row: int, launch_height := 0.0, scroll := false) -> void:
@@ -202,6 +206,12 @@ func stick_center() -> Vector2:
 	return Vector2(126.0, visible_height() - 112.0)
 
 func _input(event: InputEvent) -> void:
+	if not mobile and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if mode == Mode.SETTINGS:
+			handle_settings_press(event.position)
+		elif MOBILE_SETTINGS.has_point(event.position) and mode in [Mode.TITLE, Mode.PLAY, Mode.PAUSED]:
+			open_settings()
+		return
 	if not mobile:
 		return
 	if event is InputEventScreenTouch:
@@ -211,12 +221,7 @@ func _input(event: InputEvent) -> void:
 				stick_axis = 0.0
 			return
 		if mode == Mode.SETTINGS:
-			if settings_button(STICK_BUTTON).has_point(event.position):
-				game_audio.play("click", -21.0)
-				tilt_selected = false
-				motion.disable()
-			elif settings_button(SETTINGS_BACK).has_point(event.position):
-				close_settings()
+			handle_settings_press(event.position)
 		elif MOBILE_SETTINGS.has_point(event.position) and mode in [Mode.TITLE, Mode.PLAY, Mode.PAUSED]:
 			open_settings()
 		elif mode == Mode.PLAY and MOBILE_PAUSE.has_point(event.position):
@@ -236,6 +241,27 @@ func _input(event: InputEvent) -> void:
 
 func settings_button(button: Rect2) -> Rect2:
 	return Rect2(Vector2(button.position.x, visible_height() * 0.5 + button.position.y), button.size)
+
+func handle_settings_press(at: Vector2) -> void:
+	if help_open:
+		if settings_button(HELP_BACK).has_point(at):
+			toggle_help()
+	elif settings_button(SETTINGS_HELP).has_point(at):
+		toggle_help()
+	elif settings_button(SETTINGS_CLOSE).has_point(at):
+		close_settings()
+	elif mobile and settings_button(STICK_BUTTON).has_point(at):
+		game_audio.play("click", -21.0)
+		tilt_selected = false
+		motion.disable()
+
+func toggle_help() -> void:
+	game_audio.play("click", -21.0)
+	help_open = not help_open
+	if help_open:
+		motion.hide_button()
+	elif mobile:
+		show_tilt_button()
 
 func restart_button() -> Rect2:
 	return Rect2(330, visible_height() * 0.5 + 28.0, 300, 48)
@@ -257,13 +283,16 @@ func open_settings() -> void:
 	previous_tilt_state = motion.status()
 	settings_from = mode
 	mode = Mode.SETTINGS
+	help_open = false
 	stick_touch = -1
 	stick_axis = 0.0
-	show_tilt_button()
+	if mobile:
+		show_tilt_button()
 
 func close_settings() -> void:
 	game_audio.play("click", -21.0)
 	mode = settings_from
+	help_open = false
 	motion.hide_button()
 
 func show_tilt_button() -> void:
@@ -302,6 +331,14 @@ func restart_pressed() -> bool:
 			return true
 	return false
 
+func help_pressed() -> bool:
+	if Input.is_physical_key_pressed(KEY_F1):
+		return true
+	for id in Input.get_connected_joypads():
+		if Input.is_joy_button_pressed(id, JOY_BUTTON_X):
+			return true
+	return false
+
 func steering() -> float:
 	var left := Input.is_physical_key_pressed(KEY_LEFT) or Input.is_physical_key_pressed(KEY_A)
 	var right := Input.is_physical_key_pressed(KEY_RIGHT) or Input.is_physical_key_pressed(KEY_D)
@@ -330,6 +367,13 @@ func _physics_process(delta: float) -> void:
 	var confirm := buttons.x > 0
 	var pause := buttons.y > 0
 	var restart := restart_pressed()
+	var help := help_pressed()
+	if help and not previous_help:
+		if mode in [Mode.TITLE, Mode.PLAY, Mode.PAUSED]:
+			open_settings()
+			toggle_help()
+		elif mode == Mode.SETTINGS:
+			toggle_help()
 	if restart and not previous_restart and mode == Mode.PAUSED:
 		restart_checkpoint()
 	if confirm and not previous_confirm:
@@ -342,10 +386,14 @@ func _physics_process(delta: float) -> void:
 			game_audio.play("click", -21.0)
 			mode = Mode.PLAY
 		elif mode == Mode.SETTINGS:
-			close_settings()
+			if help_open:
+				toggle_help()
+			else:
+				close_settings()
 	previous_confirm = confirm
 	previous_pause = pause
 	previous_restart = restart
+	previous_help = help
 	if mode == Mode.PLAY:
 		advance(delta)
 	elif mode == Mode.INTRO:
@@ -561,6 +609,8 @@ func _draw() -> void:
 	draw_hud()
 	if touch_layout():
 		draw_touch_controls()
+	elif mode in [Mode.TITLE, Mode.PLAY, Mode.PAUSED]:
+		draw_gear()
 
 func draw_backdrop(texture: Texture2D, height: float, opacity: float) -> void:
 	var natural := texture.get_size()
@@ -706,8 +756,9 @@ func draw_aurora(t: float, height: float, reveal: float) -> void:
 			draw_polyline_colors(points, colors, 3.2 if layer == 0 else 10.0 + layer * 3.0, true)
 
 func draw_beacon_ignition(at: Vector2, t: float, opacity: float) -> void:
-	if platform_art.size() > 5:
-		draw_texture_rect(platform_art[5], Rect2(at + Vector2(-125, -18), Vector2(250, 66)), false, Color(1, 1, 1, opacity))
+	if platform_art.size() > 3:
+		draw_texture_rect(platform_art[3], Rect2(at + Vector2(-125, 0), Vector2(250, 66)), false, Color(1, 1, 1, opacity))
+	draw_brazier(at, opacity)
 	var burst := smoothstep(0.65, 2.3, t)
 	var bolt := smoothstep(0.2, 1.1, t)
 	for ember in range(4):
@@ -727,6 +778,13 @@ func draw_beacon_ignition(at: Vector2, t: float, opacity: float) -> void:
 	for plume in range(5):
 		var offset := sin(t * 4.8 + plume * 1.8) * (11.0 + plume * 6.0)
 		draw_spark(at + Vector2(offset, -(24 + plume * 30) * burst), (104.0 - plume * 12.0) * opacity * burst)
+
+func draw_brazier(at: Vector2, opacity := 1.0) -> void:
+	draw_rect(Rect2(at + Vector2(-16, -19), Vector2(32, 20)), Color(0.27, 0.19, 0.15, opacity))
+	var bowl := PackedVector2Array([at + Vector2(-32, -34), at + Vector2(32, -34),
+		at + Vector2(18, -17), at + Vector2(-18, -17)])
+	draw_colored_polygon(bowl, Color(0.41, 0.27, 0.18, opacity))
+	draw_line(at + Vector2(-32, -34), at + Vector2(32, -34), Color(0.94, 0.72, 0.42, opacity), 3.0, true)
 
 func draw_charge(at: Vector2) -> void:
 	for index in range(7, 0, -1):
@@ -769,6 +827,8 @@ func draw_platform(index: int) -> void:
 	if platform.wall > 0:
 		width = -width
 	draw_texture_rect(platform_art[platform.art], Rect2(x, art_top, width, art_height), false)
+	if kind == "beacon":
+		draw_brazier(Vector2(surface.get_center().x, surface.position.y))
 	if platform.wall != 0:
 		var joint_x := surface.position.x if platform.wall < 0 else surface.end.x - 35.0
 		draw_rect(Rect2(joint_x, art_top + 2, 35, 36), Color("#30251f55"))
@@ -789,6 +849,8 @@ func draw_hud() -> void:
 	var objective := "Bank sparks at lanterns"
 	if camera_row == 0:
 		objective = "Steer left to the first ledge"
+	elif camera_row == 20:
+		objective = "Left: quicker  •  Right: wider ledges"
 	elif checkpoint_sparks.size() > 0 and checkpoint_sparks.size() < REQUIRED_SPARKS - 1:
 		objective = "Banked %d / 3  •  Find the next lantern" % checkpoint_sparks.size()
 	if collected.size() == REQUIRED_SPARKS:
@@ -813,6 +875,9 @@ func draw_hud() -> void:
 	if mode == Mode.PLAY:
 		return
 	draw_rect(Rect2(0, 0, WIDTH, visible_height()), Color(0.025, 0.05, 0.1, 0.71))
+	if mode == Mode.SETTINGS and help_open:
+		draw_help()
+		return
 	var panel_top := visible_height() * 0.5 - 96.0
 	var panel_height := 192.0
 	if mode == Mode.SETTINGS:
@@ -822,6 +887,11 @@ func draw_hud() -> void:
 	draw_rect(Rect2(162, panel_top, 636, 3), Color("#ffc878"))
 	if mode == Mode.SETTINGS:
 		draw_string(font, Vector2(172, panel_top + 56), "Settings", HORIZONTAL_ALIGNMENT_CENTER, 616, 38, Color("#ffe4af"))
+		if not mobile:
+			draw_string(font, Vector2(172, panel_top + 120), "Arrow keys or left stick to steer", HORIZONTAL_ALIGNMENT_CENTER, 616, 23, Color("#dcecff"))
+			draw_button(settings_button(SETTINGS_HELP), "Help")
+			draw_button(settings_button(SETTINGS_CLOSE), "Back")
+			return
 		draw_string(font, Vector2(172, panel_top + 91), "Steering", HORIZONTAL_ALIGNMENT_CENTER, 616, 25, Color("#ffe4af"))
 		var state := motion.status() if tilt_selected else 0
 		var hint := "Choose how to steer on this device."
@@ -835,7 +905,8 @@ func draw_hud() -> void:
 		draw_button(settings_button(STICK_BUTTON), "Thumbstick", not tilt_selected or state < 0)
 		if OS.has_feature("web"):
 			draw_button(settings_button(TILT_BUTTON), "Enable tilt", state == 2)
-		draw_button(settings_button(SETTINGS_BACK), "Back")
+		draw_button(settings_button(SETTINGS_HELP), "Help")
+		draw_button(settings_button(SETTINGS_CLOSE), "Back")
 		return
 	var title := "Unicorn Bounce"
 	var subtitle := "The Last Lantern  •  Carry four sparks to the beacon."
@@ -856,6 +927,28 @@ func draw_hud() -> void:
 		draw_button(restart_button(), "Restart from checkpoint")
 	else:
 		draw_string(font, Vector2(172, panel_top + 154), action, HORIZONTAL_ALIGNMENT_CENTER, 616, 18, Color("#ffc878"))
+
+func draw_help() -> void:
+	var top := visible_height() * 0.5 - 237.0
+	draw_rect(Rect2(79, top, 802, 474), Color("#13233a"))
+	draw_rect(Rect2(79, top, 802, 3), Color("#ffc878"))
+	var font := ThemeDB.fallback_font
+	draw_string(font, Vector2(95, top + 49), "How to play", HORIZONTAL_ALIGNMENT_CENTER, 770, 36, Color("#ffe4af"))
+	var lines := [
+		"Steer left or right. The ball bounces on its own.",
+		"Land on the summit beacon with four sparks.",
+		"Orange bars count down from %d seconds." % int(SPARK_BURN),
+		"Sparks sputter and die, then return after %d seconds." % int(SPARK_REKINDLE),
+		"Two-lantern platforms save your checkpoint.",
+		"First lantern banks one, second two, later ones three.",
+		"Banked sparks stay lit. Bring a live fourth spark.",
+		"A fall costs unbanked sparks and sends you back.",
+		"Cracked ledges break after one bounce.",
+		"Look for shortcuts and safer ways around.",
+	]
+	for i in lines.size():
+		draw_string(font, Vector2(117, top + 90 + i * 31), lines[i], HORIZONTAL_ALIGNMENT_LEFT, 730, 28, Color("#dcecff"))
+	draw_button(settings_button(HELP_BACK), "Back")
 
 func draw_touch_controls() -> void:
 	match mode:
