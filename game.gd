@@ -40,6 +40,9 @@ var mode: Mode = Mode.TITLE
 var position_in_course := Vector2.ZERO
 var velocity := Vector2.ZERO
 var view_top := 0.0
+var camera_anchor := Vector2.ZERO
+var camera_row := 0
+var launch_view_height := 0.0
 var checkpoint_index := 0
 var fallen_platforms: Dictionary = {}
 var collected: Dictionary = {}
@@ -51,7 +54,6 @@ var lost_sparks := 0
 var clock := 0.0
 var intro_time := 0.0
 var finale_time := 0.0
-var spring_camera := 0.0
 var squash := 0.0
 var previous_confirm := false
 var previous_pause := false
@@ -124,10 +126,10 @@ func reset_course() -> void:
 	respawn()
 
 func respawn() -> void:
-	spring_camera = 0.0
-	var surface := course.platforms[checkpoint_index].surface
+	var platform := course.platforms[checkpoint_index]
+	var surface := platform.surface
 	position_in_course = Vector2(surface.get_center().x, surface.position.y - RADIUS)
-	reframe()
+	frame_landing(position_in_course, platform.row)
 	velocity = Vector2(0, -BOUNCE)
 	squash = 0.0
 	fallen_platforms.clear()
@@ -136,7 +138,11 @@ func visible_height() -> float:
 	return maxf(HEIGHT, get_viewport_rect().size.y)
 
 func world_zoom() -> float:
-	return 1.0 if mode == Mode.INTRO else lerpf(PLAY_ZOOM, 1.04, spring_camera)
+	if mode == Mode.INTRO:
+		return 1.0
+	if launch_view_height > 0.0:
+		return minf(PLAY_ZOOM, visible_height() / launch_view_height)
+	return PLAY_ZOOM
 
 func world_height() -> float:
 	return visible_height() / world_zoom()
@@ -147,9 +153,15 @@ func camera_target(player_y: float) -> float:
 	return minf(lowest_view, player_y - maxf(140.0, world_height() - 130.0))
 
 func reframe() -> void:
-	view_top = camera_target(position_in_course.y)
+	view_top = camera_target(camera_anchor.y)
 	if mode == Mode.SETTINGS:
 		show_tilt_button()
+
+func frame_landing(at: Vector2, row: int, launch_height := 0.0) -> void:
+	camera_anchor = at
+	camera_row = row
+	launch_view_height = launch_height
+	reframe()
 
 func touch_layout() -> bool:
 	return mobile
@@ -309,7 +321,6 @@ func _physics_process(delta: float) -> void:
 
 func advance(delta: float) -> void:
 	clock += delta
-	spring_camera = move_toward(spring_camera, 0.0, delta * 0.55)
 	for index in collected.keys():
 		if not checkpoint_sparks.has(index) and collected[index] <= clock:
 			collected.erase(index)
@@ -331,8 +342,9 @@ func advance(delta: float) -> void:
 	if velocity.y > 0:
 		var hit := landing(start, next, delta)
 		if hit >= 0:
-			var surface := course.platforms[hit].surface
-			var kind := course.platforms[hit].kind
+			var platform := course.platforms[hit]
+			var surface := platform.surface
+			var kind := platform.kind
 			if landed_below_crumble(surface.position.y) or (hit == 0 and not collected.is_empty()):
 				restart_checkpoint()
 				return
@@ -340,7 +352,6 @@ func advance(delta: float) -> void:
 			velocity.y = -BOUNCE
 			if kind == "spring":
 				velocity.y = -SPRING
-				spring_camera = 1.0
 			elif kind == "lift":
 				velocity.y = -LIFT_BOUNCE
 			squash = 0.25
@@ -350,11 +361,13 @@ func advance(delta: float) -> void:
 				if surface.position.y <= course.platforms[checkpoint_index].surface.position.y:
 					checkpoint_index = hit
 					bank_sparks()
+			var launch_height := 820.0 if kind == "spring" else (525.0 if kind == "lift" else 0.0)
+			if platform.row != camera_row or launch_height != launch_view_height:
+				frame_landing(next, platform.row, launch_height)
 			if kind == "beacon" and collected.size() >= REQUIRED_SPARKS:
 				finale_time = 0.0
 				mode = Mode.FINALE
 	position_in_course = next
-	view_top = lerpf(view_top, camera_target(next.y), minf(1.0, delta * 8.0))
 	var checkpoint_floor := course.platforms[checkpoint_index].surface.position.y
 	if next.y > maxf(view_top + world_height(), checkpoint_floor + 75.0) + RADIUS:
 		restart_checkpoint()
@@ -401,18 +414,17 @@ func _draw() -> void:
 		if mode == Mode.WON:
 			draw_hud()
 		return
-	var height := clampf(-view_top / -Course.BEACON_Y, 0.0, 1.0)
 	var sky_mix := smoothstep(400.0, -Course.ROOF_Y + 700.0, -view_top)
 	var screen := Rect2(0, 0, WIDTH, visible_height())
 	draw_rect(screen, Color("#162841"))
 	if scenery:
-		draw_backdrop(scenery, height, 1.0)
+		draw_backdrop(scenery, 0.5, 1.0)
 	if sky and sky_mix > 0.0:
-		draw_backdrop(sky, height, sky_mix)
+		draw_backdrop(sky, 0.5, sky_mix)
 	draw_rect(screen, Color(0.05, 0.08, 0.18, 0.10))
 	var zoom := world_zoom()
 	var span := WIDTH / zoom
-	var left := clampf(position_in_course.x - span * 0.5, 0.0, WIDTH - span)
+	var left := clampf(camera_anchor.x - span * 0.5, 0.0, WIDTH - span)
 	draw_set_transform(Vector2(-left * zoom, 0), 0.0, Vector2.ONE * zoom)
 	draw_buildings()
 	draw_ground()
