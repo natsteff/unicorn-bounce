@@ -4,7 +4,7 @@
 // Incrementing CACHE_VERSION will kick off the install event and force
 // previously cached resources to be updated from the network.
 /** @type {string} */
-const CACHE_VERSION = '1797826135|4342866';
+const CACHE_VERSION = '1797826393|4897880';
 /** @type {string} */
 const CACHE_PREFIX = 'Unicorn Bounce, -sw-cache-';
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;

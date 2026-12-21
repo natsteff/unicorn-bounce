@@ -5,6 +5,7 @@ enum Mode { TITLE, INTRO, PLAY, PAUSED, SETTINGS, FINALE, WON }
 const WIDTH := 960.0
 const HEIGHT := 540.0
 const PLAY_ZOOM := 1.33
+const CAMERA_SCROLL_TIME := 0.22
 const RADIUS := 24.0
 const GRAVITY := 1650.0
 const BOUNCE := 785.0
@@ -43,6 +44,9 @@ var view_top := 0.0
 var camera_anchor := Vector2.ZERO
 var camera_row := 0
 var launch_view_height := 0.0
+var camera_frame := Vector3(480.0, 0.0, PLAY_ZOOM)
+var camera_scroll_from := camera_frame
+var camera_scroll_elapsed := CAMERA_SCROLL_TIME
 var checkpoint_index := 0
 var fallen_platforms: Dictionary = {}
 var collected: Dictionary = {}
@@ -138,6 +142,9 @@ func visible_height() -> float:
 	return maxf(HEIGHT, get_viewport_rect().size.y)
 
 func world_zoom() -> float:
+	return camera_frame.z
+
+func landing_zoom() -> float:
 	if mode == Mode.INTRO:
 		return 1.0
 	if launch_view_height > 0.0:
@@ -147,21 +154,34 @@ func world_zoom() -> float:
 func world_height() -> float:
 	return visible_height() / world_zoom()
 
-func camera_target(player_y: float) -> float:
+func camera_target(player_y: float, zoom: float) -> float:
+	var frame_height := visible_height() / zoom
 	var checkpoint_floor := course.platforms[checkpoint_index].surface.position.y
-	var lowest_view := minf(0.0, checkpoint_floor - world_height() + 75.0)
-	return minf(lowest_view, player_y - maxf(140.0, world_height() - 130.0))
+	var lowest_view := minf(0.0, checkpoint_floor - frame_height + 75.0)
+	return minf(lowest_view, player_y - maxf(140.0, frame_height - 130.0))
 
 func reframe() -> void:
-	view_top = camera_target(camera_anchor.y)
+	camera_scroll_elapsed = CAMERA_SCROLL_TIME
+	update_camera(0.0)
 	if mode == Mode.SETTINGS:
 		show_tilt_button()
 
-func frame_landing(at: Vector2, row: int, launch_height := 0.0) -> void:
+func frame_landing(at: Vector2, row: int, launch_height := 0.0, scroll := false) -> void:
 	camera_anchor = at
 	camera_row = row
 	launch_view_height = launch_height
-	reframe()
+	if scroll:
+		camera_scroll_from = camera_frame
+		camera_scroll_elapsed = 0.0
+	else:
+		reframe()
+
+func update_camera(delta: float) -> void:
+	var zoom := landing_zoom()
+	var target := Vector3(camera_anchor.x, camera_target(camera_anchor.y, zoom), zoom)
+	camera_scroll_elapsed = minf(CAMERA_SCROLL_TIME, camera_scroll_elapsed + delta)
+	camera_frame = camera_scroll_from.lerp(target, smoothstep(0.0, CAMERA_SCROLL_TIME, camera_scroll_elapsed))
+	view_top = camera_frame.y
 
 func touch_layout() -> bool:
 	return mobile
@@ -320,6 +340,8 @@ func _physics_process(delta: float) -> void:
 	queue_redraw()
 
 func advance(delta: float) -> void:
+	if camera_scroll_elapsed < CAMERA_SCROLL_TIME:
+		update_camera(delta)
 	clock += delta
 	for index in collected.keys():
 		if not checkpoint_sparks.has(index) and collected[index] <= clock:
@@ -363,7 +385,7 @@ func advance(delta: float) -> void:
 					bank_sparks()
 			var launch_height := 820.0 if kind == "spring" else (525.0 if kind == "lift" else 0.0)
 			if platform.row != camera_row or launch_height != launch_view_height:
-				frame_landing(next, platform.row, launch_height)
+				frame_landing(next, platform.row, launch_height, true)
 			if kind == "beacon" and collected.size() >= REQUIRED_SPARKS:
 				finale_time = 0.0
 				mode = Mode.FINALE
@@ -424,7 +446,7 @@ func _draw() -> void:
 	draw_rect(screen, Color(0.05, 0.08, 0.18, 0.10))
 	var zoom := world_zoom()
 	var span := WIDTH / zoom
-	var left := clampf(camera_anchor.x - span * 0.5, 0.0, WIDTH - span)
+	var left := clampf(camera_frame.x - span * 0.5, 0.0, WIDTH - span)
 	draw_set_transform(Vector2(-left * zoom, 0), 0.0, Vector2.ONE * zoom)
 	draw_buildings()
 	draw_ground()
