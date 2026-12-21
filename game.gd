@@ -16,6 +16,7 @@ const SPEED := 475.0
 const REQUIRED_SPARKS := 4
 const Course := preload("res://course.gd")
 const WebMotion := preload("res://web-motion.gd")
+const GameAudio := preload("res://game-audio.gd")
 const SPARK_RADIUS := 20.0
 const SPARK_BURN := 12.0
 const SPARK_REKINDLE := 4.0
@@ -59,6 +60,10 @@ var lost_sparks := 0
 var clock := 0.0
 var intro_time := 0.0
 var finale_time := 0.0
+var game_audio := GameAudio.new()
+var heard_fall := false
+var near_lift := false
+var previous_tilt_state := 0
 var squash := 0.0
 var previous_confirm := false
 var previous_pause := false
@@ -81,6 +86,7 @@ var stick_touch := -1
 var stick_axis := 0.0
 
 func _ready() -> void:
+	add_child(game_audio)
 	scenery = load_texture("res://lantern-village.png")
 	ground_art = load_texture("res://lantern-dirt.png")
 	sky = load_texture("res://above-the-clouds.png")
@@ -131,6 +137,8 @@ func reset_course() -> void:
 	respawn()
 
 func respawn() -> void:
+	heard_fall = false
+	near_lift = false
 	var platform := course.platforms[checkpoint_index]
 	var surface := platform.surface
 	position_in_course = Vector2(surface.get_center().x, surface.position.y - RADIUS)
@@ -204,6 +212,7 @@ func _input(event: InputEvent) -> void:
 			return
 		if mode == Mode.SETTINGS:
 			if settings_button(STICK_BUTTON).has_point(event.position):
+				game_audio.play("click", -21.0)
 				tilt_selected = false
 				motion.disable()
 			elif settings_button(SETTINGS_BACK).has_point(event.position):
@@ -211,6 +220,7 @@ func _input(event: InputEvent) -> void:
 		elif MOBILE_SETTINGS.has_point(event.position) and mode in [Mode.TITLE, Mode.PLAY, Mode.PAUSED]:
 			open_settings()
 		elif mode == Mode.PLAY and MOBILE_PAUSE.has_point(event.position):
+			game_audio.play("click", -21.0)
 			mode = Mode.PAUSED
 			stick_touch = -1
 			stick_axis = 0.0
@@ -232,6 +242,9 @@ func restart_button() -> Rect2:
 
 func restart_checkpoint() -> void:
 	lost_sparks = collected.size() - checkpoint_sparks.size()
+	if lost_sparks > 0:
+		game_audio.play("out", -19.0)
+	game_audio.play("retry", -19.0)
 	collected = checkpoint_sparks.duplicate()
 	rekindle_at.clear()
 	extinguished_until = 0.0
@@ -240,6 +253,8 @@ func restart_checkpoint() -> void:
 	mode = Mode.PLAY
 
 func open_settings() -> void:
+	game_audio.play("click", -21.0)
+	previous_tilt_state = motion.status()
 	settings_from = mode
 	mode = Mode.SETTINGS
 	stick_touch = -1
@@ -247,6 +262,7 @@ func open_settings() -> void:
 	show_tilt_button()
 
 func close_settings() -> void:
+	game_audio.play("click", -21.0)
 	mode = settings_from
 	motion.hide_button()
 
@@ -254,6 +270,8 @@ func show_tilt_button() -> void:
 	motion.show_button(settings_button(TILT_BUTTON), Vector2(WIDTH, visible_height()))
 
 func confirm_action() -> void:
+	if mode != Mode.PLAY and mode != Mode.SETTINGS:
+		game_audio.play("click", -21.0)
 	if mode == Mode.TITLE or mode == Mode.WON:
 		reset_course()
 		intro_time = 0.0
@@ -303,7 +321,11 @@ func steering() -> float:
 
 func _physics_process(delta: float) -> void:
 	if mode == Mode.SETTINGS and mobile and OS.has_feature("web"):
-		tilt_selected = motion.status() != 0
+		var tilt_state := motion.status()
+		tilt_selected = tilt_state != 0
+		if tilt_state == 2 and previous_tilt_state != 2:
+			game_audio.play("seal", -27.0)
+		previous_tilt_state = tilt_state
 	var buttons := read_buttons()
 	var confirm := buttons.x > 0
 	var pause := buttons.y > 0
@@ -314,8 +336,10 @@ func _physics_process(delta: float) -> void:
 		confirm_action()
 	if pause and not previous_pause:
 		if mode == Mode.PLAY:
+			game_audio.play("click", -21.0)
 			mode = Mode.PAUSED
 		elif mode == Mode.PAUSED:
+			game_audio.play("click", -21.0)
 			mode = Mode.PLAY
 		elif mode == Mode.SETTINGS:
 			close_settings()
@@ -325,14 +349,30 @@ func _physics_process(delta: float) -> void:
 	if mode == Mode.PLAY:
 		advance(delta)
 	elif mode == Mode.INTRO:
+		var previous_intro := intro_time
 		intro_time += delta
+		if previous_intro < 3.5 and intro_time >= 3.5:
+			game_audio.play("cast", -16.0, 0.84)
+		if previous_intro < 8.25 and intro_time >= 8.25:
+			game_audio.play("seal", -15.0)
+		if previous_intro < 12.6 and intro_time >= 12.6:
+			game_audio.bounce("dirt", 0.88)
 		if intro_time >= 13.0:
 			mode = Mode.PLAY
 			reframe()
 	elif mode == Mode.FINALE:
+		var previous_finale := finale_time
 		finale_time += delta
+		for beat in [0.16, 0.36, 0.56, 0.76]:
+			if previous_finale < beat and finale_time >= beat:
+				game_audio.play("spark", -18.0, 0.85 + beat * 0.35)
+		if previous_finale < 0.94 and finale_time >= 0.94:
+			game_audio.play("beacon", -9.0)
 		if finale_time >= 13.0:
 			mode = Mode.WON
+	var altitude := Course.START.position.y - position_in_course.y
+	game_audio.ambience(delta, altitude, mode == Mode.PLAY or mode == Mode.INTRO,
+		finale_time if mode in [Mode.FINALE, Mode.WON] else -1.0)
 	var wants_wake := mobile and tilt_selected and mode == Mode.PLAY
 	if wants_wake != keeping_screen_awake:
 		keeping_screen_awake = wants_wake
@@ -346,12 +386,25 @@ func _physics_process(delta: float) -> void:
 func advance(delta: float) -> void:
 	if camera_scroll_elapsed < CAMERA_SCROLL_TIME:
 		update_camera(delta)
+	var previous_clock := clock
 	clock += delta
+	var expired := false
+	var dying := false
 	for index in collected.keys():
-		if not checkpoint_sparks.has(index) and collected[index] <= clock:
+		if checkpoint_sparks.has(index):
+			continue
+		var deadline: float = collected[index]
+		if deadline <= clock:
 			collected.erase(index)
 			rekindle_at[index] = clock + SPARK_REKINDLE
 			extinguished_until = clock + 2.5
+			expired = true
+		elif previous_clock < deadline - 1.8 and clock >= deadline - 1.8:
+			dying = true
+	if expired:
+		game_audio.play("out", -17.0)
+	elif dying:
+		game_audio.play("sputter", -22.0)
 	squash = move_toward(squash, 0.0, delta * 4.2)
 	velocity.x = move_toward(velocity.x, steering() * SPEED, 2400.0 * delta)
 	velocity.y += GRAVITY * delta
@@ -360,10 +413,18 @@ func advance(delta: float) -> void:
 	var left_edge := 132.0 if next.y > Course.ROOF_Y + 370.0 else 0.0
 	var right_edge := 132.0 if next.y > Course.ROOF_Y + 606.0 else 0.0
 	next.x = clampf(next.x, left_edge + RADIUS, WIDTH - right_edge - RADIUS)
+	var in_lift_range := absf(next.y - (Course.START.position.y - Course.ROW_HEIGHT * 3.0)) < 130.0 and next.x < 475.0
+	if in_lift_range and not near_lift:
+		game_audio.play("lift", -33.0, 0.76)
+	near_lift = in_lift_range
+	if not heard_fall and next.y > camera_anchor.y + 105.0 and velocity.y > 680.0:
+		game_audio.play("fall", -24.0, 0.88)
+		heard_fall = true
 	if collected.size() < REQUIRED_SPARKS:
 		for index in range(course.sparks.size()):
 			if spark_available(index) and next.distance_to(course.sparks[index]) < SPARK_RADIUS:
 				collected[index] = clock + SPARK_BURN
+				game_audio.play("charge" if collected.size() == REQUIRED_SPARKS else "spark", -15.0)
 				break
 	if velocity.y > 0:
 		var hit := landing(start, next, delta)
@@ -375,18 +436,28 @@ func advance(delta: float) -> void:
 				restart_checkpoint()
 				return
 			next.y = surface.position.y - RADIUS
+			var impact := lerpf(0.91, 1.05, clampf(velocity.y / 900.0, 0.0, 1.0))
+			game_audio.bounce("dirt" if hit == 0 else ("wood" if platform.wall != 0 else "stone"), impact)
+			heard_fall = false
 			velocity.y = -BOUNCE
 			if kind == "spring":
 				velocity.y = -SPRING
+				game_audio.play("spring", -13.0)
 			elif kind == "lift":
 				velocity.y = -LIFT_BOUNCE
+				game_audio.play("lift", -17.0)
 			squash = 0.25
 			if kind == "crumble":
 				fallen_platforms[hit] = clock
+				game_audio.play("crumble", -13.0)
 			if kind == "checkpoint":
 				if surface.position.y <= course.platforms[checkpoint_index].surface.position.y:
+					var newly_reached := checkpoint_index != hit
+					var banked_before := checkpoint_sparks.size()
 					checkpoint_index = hit
 					bank_sparks()
+					if newly_reached or banked_before < checkpoint_sparks.size():
+						game_audio.play("checkpoint", -15.0)
 			var launch_height := 820.0 if kind == "spring" else (525.0 if kind == "lift" else 0.0)
 			if platform.row != camera_row or launch_height != launch_view_height:
 				frame_landing(next, platform.row, launch_height, true)
