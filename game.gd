@@ -8,11 +8,14 @@ const RADIUS := 24.0
 const GRAVITY := 1650.0
 const BOUNCE := 785.0
 const SPRING := 1020.0
+const LIFT_BOUNCE := 1120.0
 const SPEED := 475.0
 const REQUIRED_SPARKS := 4
 const Course := preload("res://course.gd")
 const WebMotion := preload("res://web-motion.gd")
-const SPARK_RADIUS := 31.0
+const SPARK_RADIUS := 20.0
+const SPARK_BURN := 12.0
+const SPARK_REKINDLE := 4.0
 const PLATFORM_HEIGHTS := [61.0, 45.0, 43.0, 65.0, 46.0, 58.0]
 const PLATFORM_REGIONS := [
 	Rect2(18, 138, 476, 333), Rect2(519, 170, 498, 175),
@@ -39,6 +42,8 @@ var checkpoint_index := 0
 var fallen_platforms: Dictionary = {}
 var collected: Dictionary = {}
 var checkpoint_sparks: Dictionary = {}
+var rekindle_at: Dictionary = {}
+var extinguished_until := 0.0
 var retry_until := 0.0
 var lost_sparks := 0
 var clock := 0.0
@@ -108,6 +113,8 @@ func reset_course() -> void:
 	checkpoint_index = 0
 	collected.clear()
 	checkpoint_sparks.clear()
+	rekindle_at.clear()
+	extinguished_until = 0.0
 	retry_until = 0.0
 	respawn()
 
@@ -177,6 +184,8 @@ func restart_button() -> Rect2:
 func restart_checkpoint() -> void:
 	lost_sparks = collected.size() - checkpoint_sparks.size()
 	collected = checkpoint_sparks.duplicate()
+	rekindle_at.clear()
+	extinguished_until = 0.0
 	respawn()
 	retry_until = clock + 2.4
 	mode = Mode.PLAY
@@ -265,6 +274,11 @@ func _physics_process(delta: float) -> void:
 
 func advance(delta: float) -> void:
 	clock += delta
+	for index in collected.keys():
+		if not checkpoint_sparks.has(index) and collected[index] <= clock:
+			collected.erase(index)
+			rekindle_at[index] = clock + SPARK_REKINDLE
+			extinguished_until = clock + 2.5
 	squash = move_toward(squash, 0.0, delta * 4.2)
 	velocity.x = move_toward(velocity.x, steering() * SPEED, 2400.0 * delta)
 	velocity.y += GRAVITY * delta
@@ -275,26 +289,30 @@ func advance(delta: float) -> void:
 	next.x = clampf(next.x, left_edge + RADIUS, WIDTH - right_edge - RADIUS)
 	if collected.size() < REQUIRED_SPARKS:
 		for index in range(course.sparks.size()):
-			if not collected.has(index) and next.distance_to(course.sparks[index]) < SPARK_RADIUS:
-				collected[index] = true
+			if spark_available(index) and next.distance_to(course.sparks[index]) < SPARK_RADIUS:
+				collected[index] = clock + SPARK_BURN
 				break
 	if velocity.y > 0:
-		var hit := landing(start, next)
+		var hit := landing(start, next, delta)
 		if hit >= 0:
 			var surface := course.platforms[hit].surface
 			var kind := course.platforms[hit].kind
-			if landed_below_crumble(surface.position.y):
+			if landed_below_crumble(surface.position.y) or (hit == 0 and not collected.is_empty()):
 				restart_checkpoint()
 				return
 			next.y = surface.position.y - RADIUS
-			velocity.y = -SPRING if kind == "spring" else -BOUNCE
+			velocity.y = -BOUNCE
+			if kind == "spring":
+				velocity.y = -SPRING
+			elif kind == "lift":
+				velocity.y = -LIFT_BOUNCE
 			squash = 0.25
 			if kind == "crumble":
 				fallen_platforms[hit] = clock
 			if kind == "checkpoint":
 				if surface.position.y <= course.platforms[checkpoint_index].surface.position.y:
 					checkpoint_index = hit
-					checkpoint_sparks = collected.duplicate()
+					bank_sparks()
 			if kind == "beacon" and collected.size() >= REQUIRED_SPARKS:
 				mode = Mode.WON
 	position_in_course = next
@@ -311,18 +329,30 @@ func landed_below_crumble(landing_y: float) -> bool:
 			return true
 	return false
 
-func landing(start: Vector2, finish: Vector2) -> int:
+func bank_sparks() -> void:
+	# Leave one live flame for the final approach to the beacon.
+	for index in collected:
+		if checkpoint_sparks.size() >= REQUIRED_SPARKS - 1:
+			break
+		checkpoint_sparks[index] = collected[index]
+
+func spark_available(index: int) -> bool:
+	return not collected.has(index) and clock >= float(rekindle_at.get(index, 0.0))
+
+func landing(start: Vector2, finish: Vector2, delta := 0.0) -> int:
 	# Search for the first top crossed this tick, including horizontal movement.
 	var closest := 2.0
 	var hit := -1
 	for index in range(course.platforms.size()):
 		if fallen_platforms.has(index):
 			continue
-		var surface := course.platforms[index].surface
+		var platform := course.platforms[index]
+		var surface := platform.surface
 		var top := surface.position.y - RADIUS
 		if start.y > top or finish.y < top:
 			continue
 		var time := (top - start.y) / (finish.y - start.y)
+		surface = platform.surface_at(clock - delta * (1.0 - time))
 		var x := lerpf(start.x, finish.x, time)
 		if time < closest and x + RADIUS * 0.68 > surface.position.x and x - RADIUS * 0.68 < surface.end.x:
 			closest = time
@@ -348,7 +378,7 @@ func _draw() -> void:
 		return
 	if collected.size() < REQUIRED_SPARKS:
 		for index in range(course.sparks.size()):
-			if not collected.has(index):
+			if spark_available(index):
 				var at := course.sparks[index] - Vector2(0, view_top)
 				if at.y > -32 and at.y < screen.size.y + 32:
 					at.y += sin(clock * 3.5 + index) * 3.0
@@ -366,10 +396,13 @@ func _draw() -> void:
 	if collected.size() == REQUIRED_SPARKS:
 		draw_circle(player, RADIUS - 4.0, Color(1.0, 0.67, 0.25, 0.19 + sin(clock * 4.0) * 0.04))
 		draw_arc(player, RADIUS - 3.0, 0, TAU, 48, Color(1.0, 0.79, 0.33, 0.75), 2.0, true)
-	for index in range(collected.size()):
-		var angle := clock * 1.7 + TAU * index / REQUIRED_SPARKS
+	var slot := 0
+	for index in collected:
+		var angle := clock * 1.7 + TAU * slot / REQUIRED_SPARKS
 		var orbit := player + Vector2(cos(angle) * dimensions.x * 0.35, sin(angle) * dimensions.y * 0.32)
-		draw_spark(orbit, 22.0)
+		var burn := 1.0 if checkpoint_sparks.has(index) else clampf((collected[index] - clock) / SPARK_BURN, 0.0, 1.0)
+		draw_spark(orbit, lerpf(12.0, 22.0, burn))
+		slot += 1
 	draw_hud()
 	if touch_layout():
 		draw_touch_controls()
@@ -454,7 +487,7 @@ func draw_intro() -> void:
 	var detail := "Its light once guided travelers safely home."
 	if intro_time >= 9.25:
 		message = "Carry four sparks to the summit."
-		detail = "Land on the beacon to light the valley again."
+		detail = "Bank three at checkpoints. Keep the last one burning."
 	elif intro_time >= 7.05:
 		message = "Now, into the lantern ball."
 		detail = "Its spring will carry you up the village walls."
@@ -490,11 +523,15 @@ func draw_platform(index: int) -> void:
 	if index == 0:
 		return
 	var platform := course.platforms[index]
-	var surface := platform.surface
+	var surface := platform.surface_at(clock)
 	var kind := platform.kind
 	surface.position.y -= view_top
 	if surface.position.y < -90.0 or surface.position.y > visible_height() + 25.0:
 		return
+	if kind == "lift":
+		var track := Vector2(platform.surface.get_center().x, surface.position.y + 8.0)
+		draw_line(track - Vector2(64, 0), track + Vector2(64, 0), Color("#80bfcab0"), 3.0, true)
+		draw_rect(Rect2(surface.position, Vector2(surface.size.x, 5)), Color("#80e8f0"))
 	if fallen_platforms.has(index):
 		var age: float = clock - fallen_platforms[index]
 		if age < 0.45:
@@ -532,18 +569,28 @@ func draw_hud() -> void:
 		section = "Above the Clouds"
 	elif altitude >= Course.ROOFTOP_ROW * Course.ROW_HEIGHT:
 		section = "Lantern Rooftops"
-	draw_rect(Rect2(18, 17, 305, 76), Color(0.06, 0.10, 0.17, 0.91))
+	draw_rect(Rect2(18, 17, 305, 88), Color(0.06, 0.10, 0.17, 0.91))
 	draw_string(font, Vector2(30, 42), "%s  •  %d / %d sparks" % [section, collected.size(), REQUIRED_SPARKS], HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("#ffe8b7"))
-	var objective := "Carry four sparks to the beacon"
+	var objective := "Bank sparks at lanterns"
 	if collected.size() == REQUIRED_SPARKS:
 		objective = "Fully charged  •  Reach the beacon"
-	elif checkpoint_index > 0:
-		objective = "Checkpoint lit  •  Find more sparks"
+	elif checkpoint_sparks.size() == REQUIRED_SPARKS - 1:
+		objective = "Find a live spark for the beacon"
+	if clock < extinguished_until:
+		objective = "A spark went out"
 	if clock < retry_until:
 		objective = "Checkpoint retry"
 		if lost_sparks > 0:
 			objective += "  •  Sparks lost: %d" % lost_sparks
 	draw_string(font, Vector2(30, 69), objective, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("#d5e6ff"))
+	var spark_slot := 0
+	for index in collected:
+		var bar := Rect2(30 + 60 * spark_slot, 83, 54, 6)
+		var banked := checkpoint_sparks.has(index)
+		draw_rect(bar, Color("#374758"))
+		bar.size.x *= 1.0 if banked else clampf((collected[index] - clock) / SPARK_BURN, 0.0, 1.0)
+		draw_rect(bar, Color("#89dce9") if banked else Color("#ffb14e"))
+		spark_slot += 1
 	if mode == Mode.PLAY:
 		return
 	draw_rect(Rect2(0, 0, WIDTH, visible_height()), Color(0.025, 0.05, 0.1, 0.71))
