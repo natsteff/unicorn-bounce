@@ -5,7 +5,8 @@ enum Mode { TITLE, INTRO, PLAY, PAUSED, SETTINGS, FINALE, WON }
 const WIDTH := 960.0
 const HEIGHT := 540.0
 const PLAY_ZOOM := 1.33
-const CAMERA_SCROLL_TIME := 0.22
+const CAMERA_SCROLL_TIME := 0.44
+const CAMERA_HORIZONTAL_DEAD_ZONE := 96.0
 const RADIUS := 24.0
 const GRAVITY := 1650.0
 const BOUNCE := 785.0
@@ -171,6 +172,7 @@ func frame_landing(at: Vector2, row: int, launch_height := 0.0, scroll := false)
 	camera_row = row
 	launch_view_height = launch_height
 	if scroll:
+		camera_anchor.x = clampf(camera_frame.x, at.x - CAMERA_HORIZONTAL_DEAD_ZONE, at.x + CAMERA_HORIZONTAL_DEAD_ZONE)
 		camera_scroll_from = camera_frame
 		camera_scroll_elapsed = 0.0
 	else:
@@ -180,7 +182,9 @@ func update_camera(delta: float) -> void:
 	var zoom := landing_zoom()
 	var target := Vector3(camera_anchor.x, camera_target(camera_anchor.y, zoom), zoom)
 	camera_scroll_elapsed = minf(CAMERA_SCROLL_TIME, camera_scroll_elapsed + delta)
-	camera_frame = camera_scroll_from.lerp(target, smoothstep(0.0, CAMERA_SCROLL_TIME, camera_scroll_elapsed))
+	var progress := camera_scroll_elapsed / CAMERA_SCROLL_TIME
+	var eased := progress * progress * progress * (progress * (progress * 6.0 - 15.0) + 10.0)
+	camera_frame = camera_scroll_from.lerp(target, eased)
 	view_top = camera_frame.y
 
 func touch_layout() -> bool:
