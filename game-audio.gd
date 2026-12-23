@@ -10,6 +10,7 @@ var streams: Dictionary = {}
 var voices: Array[AudioStreamPlayer] = []
 var wind: AudioStreamPlayer
 var fire: AudioStreamPlayer
+var music: AudioStreamPlayer
 var voice_cursor := 0
 var bounce_index := 0
 
@@ -22,15 +23,28 @@ func _ready() -> void:
 		voices.append(player)
 	wind = make_loop("wind")
 	fire = make_loop("fire")
+	music = make_loop_from(preload("res://music/enchanted.ogg"))
 
 func make_loop(cue: String) -> AudioStreamPlayer:
+	return make_loop_from(streams[cue] as AudioStreamOggVorbis)
+
+func make_loop_from(stream: AudioStreamOggVorbis) -> AudioStreamPlayer:
 	var player := AudioStreamPlayer.new()
-	var stream := streams[cue] as AudioStreamOggVorbis
 	stream.loop = true
 	player.stream = stream
 	player.volume_db = SILENT
 	add_child(player)
 	return player
+
+func soundtrack(delta: float, active: bool, paused: bool, finale_time: float) -> void:
+	if music.stream_paused != paused:
+		music.stream_paused = paused
+	if paused:
+		return
+	var target := -17.0 if active else SILENT
+	if finale_time >= 0.0:
+		target = lerpf(-22.0, -15.0, smoothstep(2.0, 10.0, finale_time))
+	fade_loop(music, target, delta)
 
 func play(cue: String, db: float, pitch := 1.0, variation := 0.025) -> void:
 	var player := voices[voice_cursor]

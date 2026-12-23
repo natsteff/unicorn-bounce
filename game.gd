@@ -428,6 +428,8 @@ func _physics_process(delta: float) -> void:
 	var altitude := Course.START.position.y - position_in_course.y
 	game_audio.ambience(delta, altitude, mode == Mode.PLAY or mode == Mode.INTRO,
 		finale_time if mode in [Mode.FINALE, Mode.WON] else -1.0)
+	game_audio.soundtrack(delta, mode in [Mode.PLAY, Mode.INTRO],
+		mode in [Mode.PAUSED, Mode.SETTINGS], finale_time if mode == Mode.FINALE else -1.0)
 	var wants_wake := mobile and tilt_selected and mode == Mode.PLAY
 	if wants_wake != keeping_screen_awake:
 		keeping_screen_awake = wants_wake
