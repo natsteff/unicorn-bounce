@@ -2,7 +2,7 @@ config_version=5
 
 [application]
 config/name="Unicorn Bounce, The Last Lantern"
-config/version="0.8.1"
+config/version="0.8.2"
 config/icon="res://unicorn-ball.png"
 run/main_scene="res://game.tscn"
 config/features=PackedStringArray("4.5", "GL Compatibility")

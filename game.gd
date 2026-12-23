@@ -70,7 +70,7 @@ var squash := 0.0
 var previous_confirm := false
 var previous_pause := false
 var previous_restart := false
-var previous_help := false
+var previous_settings := false
 var help_open := false
 var update_safe := true
 var keeping_screen_awake := false
@@ -318,6 +318,8 @@ func confirm_action() -> void:
 		mode = Mode.WON
 	elif mode == Mode.PAUSED:
 		mode = Mode.PLAY
+	elif mode == Mode.SETTINGS:
+		toggle_help()
 
 func read_buttons() -> Vector2:
 	var confirm := Input.is_physical_key_pressed(KEY_SPACE) or Input.is_physical_key_pressed(KEY_ENTER)
@@ -335,7 +337,7 @@ func restart_pressed() -> bool:
 			return true
 	return false
 
-func help_pressed() -> bool:
+func settings_pressed() -> bool:
 	if Input.is_physical_key_pressed(KEY_F1):
 		return true
 	for id in Input.get_connected_joypads():
@@ -371,13 +373,14 @@ func _physics_process(delta: float) -> void:
 	var confirm := buttons.x > 0
 	var pause := buttons.y > 0
 	var restart := restart_pressed()
-	var help := help_pressed()
-	if help and not previous_help:
+	var settings := settings_pressed()
+	if settings and not previous_settings:
 		if mode in [Mode.TITLE, Mode.PLAY, Mode.PAUSED]:
 			open_settings()
-			toggle_help()
+			if Input.is_physical_key_pressed(KEY_F1):
+				toggle_help()
 		elif mode == Mode.SETTINGS:
-			toggle_help()
+			close_settings()
 	if restart and not previous_restart and mode == Mode.PAUSED:
 		restart_checkpoint()
 	if confirm and not previous_confirm:
@@ -397,7 +400,7 @@ func _physics_process(delta: float) -> void:
 	previous_confirm = confirm
 	previous_pause = pause
 	previous_restart = restart
-	previous_help = help
+	previous_settings = settings
 	if mode == Mode.PLAY:
 		advance(delta)
 	elif mode == Mode.INTRO:
@@ -903,6 +906,7 @@ func draw_hud() -> void:
 		draw_string(font, Vector2(172, panel_top + 56), "Settings", HORIZONTAL_ALIGNMENT_CENTER, 616, 38, Color("#ffe4af"))
 		if not mobile:
 			draw_string(font, Vector2(172, panel_top + 120), "Arrow keys or left stick to steer", HORIZONTAL_ALIGNMENT_CENTER, 616, 23, Color("#dcecff"))
+			draw_string(font, Vector2(172, panel_top + 151), "A  Help     B  Back", HORIZONTAL_ALIGNMENT_CENTER, 616, 19, Color("#dcecff"))
 			draw_button(settings_button(SETTINGS_HELP), "Help")
 			draw_button(settings_button(SETTINGS_CLOSE), "Back")
 			return
