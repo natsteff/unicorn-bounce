@@ -34,8 +34,10 @@ const BUILDING_REGIONS := [
 ]
 const MOBILE_SETTINGS := Rect2(866, 16, 76, 72)
 const MOBILE_PAUSE := Rect2(704, 16, 146, 72)
-const STICK_BUTTON := Rect2(252, 8, 216, 60)
-const TILT_BUTTON := Rect2(492, 8, 216, 60)
+const STICK_BUTTON := Rect2(212, 8, 168, 60)
+const ARROWS_BUTTON := Rect2(396, 8, 168, 60)
+const TILT_BUTTON := Rect2(580, 8, 168, 60)
+const TOUCH_SETTINGS_FILE := "user://steering.cfg"
 const SETTINGS_HELP := Rect2(252, 91, 216, 60)
 const SETTINGS_CLOSE := Rect2(492, 91, 216, 60)
 const HELP_BACK := Rect2(372, 157, 216, 60)
@@ -90,9 +92,14 @@ var settings_from: Mode = Mode.TITLE
 var tilt_selected := false
 var stick_touch := -1
 var stick_axis := 0.0
+var use_touch_arrows := false
+var arrow_touches: Dictionary = {}
 
 func _ready() -> void:
 	add_child(game_audio)
+	var settings := ConfigFile.new()
+	if settings.load(TOUCH_SETTINGS_FILE) == OK:
+		use_touch_arrows = settings.get_value("touch", "arrows", false) == true
 	scenery = load_texture("res://lantern-village.png")
 	ground_art = load_texture("res://lantern-dirt.png")
 	sky = load_texture("res://above-the-clouds.png")
@@ -136,6 +143,7 @@ func split_story_art(texture: Texture2D) -> Array[Texture2D]:
 	return split_atlas(texture, regions) if size.x > size.y else []
 
 func reset_course() -> void:
+	clear_touch_steering()
 	checkpoint_index = 0
 	collected.clear()
 	checkpoint_sparks.clear()
@@ -209,6 +217,26 @@ func touch_layout() -> bool:
 func stick_center() -> Vector2:
 	return Vector2(126.0, visible_height() - 112.0)
 
+func arrow_rect(direction: int) -> Rect2:
+	var x := 36.0 if direction < 0 else WIDTH - 190.0
+	return Rect2(x, visible_height() - 174.0, 154.0, 128.0)
+
+func arrow_at(at: Vector2) -> int:
+	if arrow_rect(-1).has_point(at):
+		return -1
+	if arrow_rect(1).has_point(at):
+		return 1
+	return 0
+
+func clear_touch_steering() -> void:
+	stick_touch = -1
+	stick_axis = 0.0
+	arrow_touches.clear()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		clear_touch_steering()
+
 func _input(event: InputEvent) -> void:
 	if not mobile and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		if mode == Mode.SETTINGS:
@@ -220,6 +248,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventScreenTouch:
 		if not event.pressed:
+			arrow_touches.erase(event.index)
 			if event.index == stick_touch:
 				stick_touch = -1
 				stick_axis = 0.0
@@ -231,17 +260,24 @@ func _input(event: InputEvent) -> void:
 		elif mode == Mode.PLAY and MOBILE_PAUSE.has_point(event.position):
 			game_audio.play("click", -21.0)
 			mode = Mode.PAUSED
-			stick_touch = -1
-			stick_axis = 0.0
+			clear_touch_steering()
 		elif mode == Mode.PAUSED and restart_button().has_point(event.position):
 			restart_checkpoint()
 		elif mode != Mode.PLAY:
 			confirm_action()
-		elif (not tilt_selected or motion.status() != 2) and event.position.distance_to(stick_center()) < 142.0 and stick_touch == -1:
-			stick_touch = event.index
+		elif not tilt_selected or motion.status() != 2:
+			if use_touch_arrows:
+				var direction := arrow_at(event.position)
+				if direction != 0:
+					arrow_touches[event.index] = direction
+			elif event.position.distance_to(stick_center()) < 142.0 and stick_touch == -1:
+				stick_touch = event.index
+				stick_axis = clampf((event.position.x - stick_center().x) / 76.0, -1.0, 1.0)
+	elif event is InputEventScreenDrag:
+		if arrow_touches.has(event.index):
+			arrow_touches[event.index] = arrow_at(event.position)
+		elif event.index == stick_touch:
 			stick_axis = clampf((event.position.x - stick_center().x) / 76.0, -1.0, 1.0)
-	elif event is InputEventScreenDrag and event.index == stick_touch:
-		stick_axis = clampf((event.position.x - stick_center().x) / 76.0, -1.0, 1.0)
 
 func settings_button(button: Rect2) -> Rect2:
 	return Rect2(Vector2(button.position.x, visible_height() * 0.5 + button.position.y), button.size)
@@ -255,9 +291,19 @@ func handle_settings_press(at: Vector2) -> void:
 	elif settings_button(SETTINGS_CLOSE).has_point(at):
 		close_settings()
 	elif mobile and settings_button(STICK_BUTTON).has_point(at):
-		game_audio.play("click", -21.0)
-		tilt_selected = false
-		motion.disable()
+		select_touch_steering(false)
+	elif mobile and settings_button(ARROWS_BUTTON).has_point(at):
+		select_touch_steering(true)
+
+func select_touch_steering(arrows: bool) -> void:
+	game_audio.play("click", -21.0)
+	clear_touch_steering()
+	tilt_selected = false
+	motion.disable()
+	use_touch_arrows = arrows
+	var settings := ConfigFile.new()
+	settings.set_value("touch", "arrows", arrows)
+	settings.save(TOUCH_SETTINGS_FILE)
 
 func toggle_help() -> void:
 	game_audio.play("click", -21.0)
@@ -288,8 +334,7 @@ func open_settings() -> void:
 	settings_from = mode
 	mode = Mode.SETTINGS
 	help_open = false
-	stick_touch = -1
-	stick_axis = 0.0
+	clear_touch_steering()
 	if mobile:
 		show_tilt_button()
 
@@ -349,8 +394,12 @@ func steering() -> float:
 	var left := Input.is_physical_key_pressed(KEY_LEFT) or Input.is_physical_key_pressed(KEY_A)
 	var right := Input.is_physical_key_pressed(KEY_RIGHT) or Input.is_physical_key_pressed(KEY_D)
 	var result := float(int(right) - int(left))
-	if absf(stick_axis) > absf(result):
-		result = stick_axis
+	var touch_axis := stick_axis
+	if use_touch_arrows:
+		var directions := arrow_touches.values()
+		touch_axis = float(int(directions.has(1)) - int(directions.has(-1)))
+	if absf(touch_axis) > absf(result):
+		result = touch_axis
 	if tilt_selected and is_zero_approx(result) and motion.status() == 2:
 		result = motion.axis()
 	for id in Input.get_connected_joypads():
@@ -389,6 +438,7 @@ func _physics_process(delta: float) -> void:
 		if mode == Mode.PLAY:
 			game_audio.play("click", -21.0)
 			mode = Mode.PAUSED
+			clear_touch_steering()
 		elif mode == Mode.PAUSED:
 			game_audio.play("click", -21.0)
 			mode = Mode.PLAY
@@ -918,11 +968,13 @@ func draw_hud() -> void:
 		if tilt_selected:
 			hint = "Tilt is ready. Hold the phone level to steer straight." if state == 2 else "Hold the phone comfortably still."
 			if state < 0:
-				hint = "No motion data. Try Safari or use the thumbstick."
+				hint = "No motion data. Use the touch controls or try Safari."
 			elif state == 3:
 				hint = "Allow motion access if your browser asks."
 		draw_string(font, Vector2(172, panel_top + 125), hint, HORIZONTAL_ALIGNMENT_CENTER, 616, 21, Color("#dcecff"))
-		draw_button(settings_button(STICK_BUTTON), "Thumbstick", not tilt_selected or state < 0)
+		var touch_active := not tilt_selected or state < 0
+		draw_button(settings_button(STICK_BUTTON), "Thumbstick", touch_active and not use_touch_arrows)
+		draw_button(settings_button(ARROWS_BUTTON), "Arrows", touch_active and use_touch_arrows)
 		if OS.has_feature("web"):
 			draw_button(settings_button(TILT_BUTTON), "Enable tilt", state == 2)
 		draw_button(settings_button(SETTINGS_HELP), "Help")
@@ -979,6 +1031,16 @@ func draw_touch_controls() -> void:
 	if mode != Mode.PLAY:
 		return
 	if not tilt_selected or motion.status() != 2:
+		if use_touch_arrows:
+			for direction in [-1, 1]:
+				var rect := arrow_rect(direction)
+				var held := arrow_touches.values().has(direction)
+				draw_rect(rect, Color("#365979") if held else Color("#13233aca"))
+				var center := rect.get_center()
+				var tip := center + Vector2(24 * direction, 0)
+				draw_line(center + Vector2(-24 * direction, -31), tip, Color("#ffe8b7"), 11.0, true)
+				draw_line(tip, center + Vector2(-24 * direction, 31), Color("#ffe8b7"), 11.0, true)
+			return
 		var center := stick_center()
 		draw_circle(center, 78, Color(0.04, 0.07, 0.13, 0.66))
 		draw_arc(center, 78, 0, TAU, 48, Color(0.78, 0.88, 1.0, 0.56), 3, true)
